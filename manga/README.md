@@ -121,13 +121,14 @@ strength, lines can come off the edge of their tone, and outlines traced in many
 | `pens` | `g_pen` (thin at rest, flares under pressure), `saji`, `maru` (hairline), `brush` (rough edge, runs dry at the tail), `fineliner`, `marker`, `white`. Widths are in mm, and the entry and exit taper is automatic. Make your own with `Pen(...)` or `PENS['g_pen'].with_(max_mm=1.2)`. |
 | `hatch` | Hatching and cross-hatching driven by a darkness map. Layers add directions only where the tone gets darker. Lines are hand-length pen strokes with small gaps and overlaps. `field=` bends them along a direction map. |
 | `tone` | Screentone: `kind='dot'`, `'line'` or `'noise'` (sand). `level` is a number, an array, or a gradient tuple. The grid is fixed to the sheet, so pieces cut from the same tone line up. `lpi` is physical: 50–65 for print, 27–42 for screen-size drafts. `mode='white'` scratches tone away. |
-| `effects` | `focus_lines`, `speed_lines`, `flash`, `layout` (panel grid with manga gutters and slanted edges), `border`, `caption`. |
+| `effects` | `focus_lines`, `speed_lines`, `flash`, `layout` (panel grid with manga gutters and slanted edges), `border`, `caption`, `halo`, `ink_visible` (a line inked only where it lies on a visible region, split into runs, stubs dropped; `geom.visible_runs` gives the runs). |
 | `prep` | Measuring a reference photo: `darkness` (lightness, or `mode='value'` so red and blue read as mid-tones), `orientation`, `ink_outline` (inks a shape's contour, heavier on the side away from the light), `xdog_lines` (contour guides for figures). |
 | `prep.ink_contour` | Inks chosen stretches of a shape's edge as hand-length strokes: a ridge where sky meets mountain, a cloud's lit underside, the top of a grove. `keep=` picks the stretches, `style=` varies pen and weight per stretch. |
 | `Frame` | A reference image placed on the page. `P`/`pts` map reference px to page px, `up`/`upm` scale arrays and masks, `lay` lays tone from reference-sized masks and levels, `poly`/`disc`/`line` draw hand-placed shapes given in reference px. |
 | `nature` | Drawn vegetation: `blade`, `edge_grass` (blades along a bank's edges, leaning outward), `tufts`, `seedlings` (plants in water, with reflections). `depth(y)` sets size and density by distance. |
 | `water` | Still water: `calm_level` (line tone without streaks from things standing in it), `fill_under` (no halos around them), `mirror` (reflections), `ripples`. Use `angle=water.HORIZONTAL` for line tone. |
-| `tools` | Working aids: `gridcrop` (a reference crop with a labelled grid, for reading coordinates), `fragment` (draw one part on a clipped sheet in seconds), `compare` (drawn area beside the reference), `pin` (the page round a review comment pinned at x%, y%, beside the same area of the reference), `cut_parts` (what a panel edge or cut takes off a figure: a sawn-off finger shows up as a small loss from a big piece). `layers` (reference, drawing and masks side by side), `before_after` (a review round on one sheet), `strip` (one part of every figure in a grid), `probe` (colour and classes along a line), `keep` (save a script's masks when `DUMP` is set). |
+| `tools` | Working aids: `gridcrop` (a reference crop with a labelled grid, for reading coordinates), `fragment` (draw one part on a clipped sheet in seconds), `compare` (drawn area beside the reference), `pin` (the page round a review comment pinned at x%, y%, beside the same area of the reference), `cut_parts` (what a panel edge or cut takes off a figure: a sawn-off finger shows up as a small loss from a big piece). `layers` (reference, drawing and masks side by side), `before_after` (a review round on one sheet), `strip` (one part of every figure in a grid), `probe` (colour and classes along a line), `keep` (save a script's masks when `DUMP` is set), `owners` (which stroke, fill or tone drew at a point, with the script line). |
+| `sketch` | The pencil layer: `Sheet.pencil` draws on it (shown in non-photo blue with `png(..., sketch=True)` or `'only'`, replay `--sketch on`; never in the page or print files), `Sheet.erase` rubs part of it out, `Sheet.clear_sketch` drops it. Construction helpers: `head` (Loomis construction in 3D: cranium ball with flat side planes, ears, jaw, centre and feature lines, from facing us to a full profile and looking up or down; returns the eye, brow, nose, mouth, chin, ear and jaw points for inking), `ellipse` (loose freehand laps), `line` (ruled guide), `curve` (gesture), `figure` (stick-and-bean body), `perspective` (horizon and rays from vanishing points). See `examples/pencil_sketch`. |
 | `face` | The parts an expression is made of: `brow` (a tapered solid shape; `ribbon_of` measures one from a mask), `iris` (cel layers, rim, streaks, pupil, catch-lights), `eye_white` (the lid's shadow), `open_mouth` (black inside, toned tongue with a darker core, paper teeth with shaded corners, one lip line), `blush` (slanted hatching), `blush_tone` (a graded tone that fades out at its edge), `gloom` (vertical line tone for dread), `sweat`, `closed_eye`, `closed_smile`. See `examples/expressions`. |
 | `replay` | `python -m manga.replay journal.jsonl --scale S --out file.png [--bw] [--until N]`, or `--dpi 600 [--fit letter] --bw` for a printer |
 | `settings` | `python -m manga` shows the style settings in effect; see "Your own style settings" above. `tone(..., soft_mm=2)` gives one tone a soft edge |
@@ -135,93 +136,81 @@ strength, lines can come off the edge of their tone, and outlines traced in many
 
 ## Workflow that has worked
 
-Learned on the pool page and the rice-field panel.
+Gathered from every example so far (pool page, rice field, both expression panels, the pencil bust and its
+six-angle sheet) and grouped by stage. The example a point came from is in brackets.
 
-1. **Decide first, in writing.** Put the plan at the top of the page script: what is primary, which tone and
-   pen each part gets, and what is drawn by hand. The rice-field plan is a good template.
-2. **Region map from the reference** (`prep.py` in each example): colour tests first, then hand polygons for
-   what colour can't separate (a sunlit slope as bright as the sky, a figure, a shadow). Look at an overlay.
-3. **Read coordinates with `tools.gridcrop`** at 4-6x, then place shapes with `Frame.poly` and `Frame.line`.
-4. **Try each part with `tools.fragment`** before running the whole sheet, and compare with `tools.compare`.
-5. **Draw, don't trace, anything made of many small things** (grass, seedlings, thatch, needles): one tapered
-   stroke each, from the helpers in `nature`. Traced, they become blobs. Watch the stroke count: density is
-   the usual mistake.
-6. **Keep black for the few things that should hold the eye.** Too much solid black makes a background part
-   (houses, a grove, mud) jump forward; a dark tone sits back.
-7. **Review area by area at print size**, write the weak spots down, and fix the worst first. Work in the
-   example's folder in the repo from the start, so there is nothing to copy over later.
+**Before drawing**
 
-Learned from review comments on the pool page:
+1. **Decide first, in writing.** Put the plan at the top of the script: what is primary, which pen and tone each
+   part gets, what is drawn by hand. The rice-field plan is a good template. Work in `examples/<name>/` from the
+   start, so there is nothing to copy over later.
+2. **With a reference: map regions, then read coordinates.** Colour tests first (`prep.py` in each example),
+   hand polygons for what colour can't separate (a sunlit slope as bright as the sky, a figure). Read points with
+   `tools.gridcrop` at 4-6x and place shapes with `Frame.poly`/`Frame.line`. Fix in reference coordinates
+   (`Frame`, `to_page`), never page pixels, so a fix survives a layout change. [pool, rice]
+3. **Without a reference: pencil first.** Two or three pose thumbnails, pick one, construct it with
+   `sketch.head`/`figure`, look at `png(..., sketch='only')`, then ink along the returned points and check
+   `sketch=True` for where the ink wandered. [pencil]
+4. **A character seen from more than one angle is built in 3D, part by part.** Hair, locks, torso and clothes go
+   on the construction as 3D points or surfaces (head units: x across, y down, z toward us), projected with the
+   head's own turn (`sketch.head` returns `project` and `facing`). Anything placed as a 2D shape for one pose
+   breaks at another: a flat hair hem bulged out like an ear, a collar stuck out like horns. Clothes lie on the
+   body's surface (the collar on stacked torso sections), so they wrap round it. [angles]
 
-8. **Start each comment with `tools.pin`.** It turns "68% from the left, 76% from the top" into the drawn area
-   beside the reference, so you see at once whether the drawing or the reference is the odd one out.
-9. **Check every cut with `tools.cut_parts`.** Leaving part of a figure out of a panel (a face sliver at the edge)
-   can saw off something that belongs to the beat (the thumb). Look at each piece it reports.
-10. **Look at the reference before closing a gap.** A fill that tidies an ugly cut-out may hide something real (the
-   deck between her legs). If the cut-out looks bad, redraw the background through it instead.
-11. **Fix in reference coordinates, not page pixels.** A fix keyed to page pixels breaks when the layout moves and
-   can't be reused in another panel showing the same thing. Edit the material map, or map points with
-   `to_page`/`Frame`.
-12. **Keep hand-drawn features as data.** The eyes are point lists, so closing them was one switch (`content=True`)
-   and an erase of that zone. A traced feature would have needed redrawing from scratch.
-13. **An expression is three places.** Brows, eyes and mouth carry it; give them the black and keep the rest of
-   the head quiet (hair in tone, not solid black, or black brows vanish against it). Check each face small: if
-   the feeling doesn't read at thumbnail size, the brows or the mouth are too thin.
+**Reading the reference**
 
-Learned on the expressions panel, over four review rounds:
+5. **Ask colour once, then stop.** `tools.probe` samples a line across a feature; if the classes overlap there,
+   no threshold will separate it. Make it point data in reference px and say so. [expressions]
+6. **Shape before colour, and the reference's own borders.** A closed shape (iris, open mouth) is the hull of its
+   pieces, split by position; `face.iris_to_rim` fills to the drawn rim. A shadow comes from the part that casts
+   it only (`face.eye_white` takes the lash band). [expressions, grid]
+7. **Try detection without drawing.** `tools.run_until(script, marker)` returns the masks in seconds; print a line
+   of stats per detection, and gate on context (an amber core with an eye white beside it) rather than colour.
+   Where two zones meet, decide the owner by what lies beside it. [grid]
+8. **Look at the reference before closing a gap or cutting a panel.** A tidy fill can hide something real (the
+   deck between her legs); `tools.cut_parts` shows what a panel edge saws off (the thumb). [pool]
 
-14. **Look with three tools, not a new script each round.** `tools.strip` shows one part of every figure (all
-    eyes), because a fix to one face often breaks another. `tools.layers` puts reference, drawing and the masks
-    behind them side by side: a wrong drawing over a right mask is a drawing bug, a wrong mask is a detection
-    bug. Leave `tools.keep(...)` at the end of the script and run it with `DUMP=m.npz` to get those masks.
-    `examples/expressions/review.py` wires all three up; copy it for a new example.
-15. **Send `tools.before_after` with every round.** Copy the output aside before rebuilding. The client sees each
-    change without hunting for it, and you catch a regression before they do.
-16. **Ask colour once, then stop.** `tools.probe` samples a line across a feature (down a mouth, along a faint
-    brow). If the classes overlap there, no threshold will separate it: make it point data in reference px
-    (like the sweat drops), say so in the README, and move on. Two rounds went into a brow tail that sat in the
-    skin's shadow.
-17. **Shape before colour for closed shapes.** An iris or an open mouth is convex: take the hull of its coloured
-    pieces, then split it by position (teeth above the dark inside, tongue below). Colour alone left horns,
-    gaps and doubled outlines.
-18. **One owner per pixel.** When a helper draws a part (iris, teeth, brow wedge), take that area out of the traced
-    blacks and line passes, and lay every paper ring before any ink. Otherwise a later pass redraws it: a dot
-    beside the iris, a second lip line, a ring eating a neighbour.
-19. **Gradients as graded tone, not bands.** A flush is `face.blush_tone` (fades with distance from its edge) over
-    an area wider than the colour class, with `face.blush(..., soft=True)` hatching that fades with it.
+**Drawing**
 
-Learned on the nine-expression grid, over five review rounds:
+9. **Put the weight in a few places.** Black for the few things that should hold the eye (too much makes the
+   background jump forward); one continuous outline round the figure, heavier than inner lines; the upper lash
+   band the heaviest mark on a face. Leave the colour art's shading out: skin stays white except the shadow under
+   the chin and the one the hair casts; the nose is one stroke (`face.manga_iris`, `face.lid_dashes`, and
+   `effects.halo` to cut a figure off a patterned background). An expression is brows, eyes and mouth, so check
+   it at thumbnail size. [rice, pool, published page]
+10. **Draw, don't trace, anything made of many small things** (grass, thatch, hair strands): one tapered stroke
+    each (`nature`), and watch the count. A brow is one stroke, thick to thin (`face.brow_stroke`). Gradients are
+    graded tone (`face.blush_tone`), not bands. [rice, grid, expressions]
+11. **One visibility rule, for every part.** A part is drawn where its surface faces us (`facing(normal) > 0`) or
+    stands clear of what is in front, and nothing of it past the outline of what hides it (the far eye stays
+    inside the cheek; clip with an eroded face mask). Most bugs on the angles sheet were one part skipping this.
+    [angles]
+12. **Lines along an outline: ink only the visible runs.** `effects.ink_visible(sh, pts, visible, margin=...)`
+    splits a line where it leaves the region, drops stubs, and never bridges a gap. `margin > 0` lets a strand
+    taper out just inside a shape instead of stopping dead at its edge; `margin < 0` is a tolerance band for an
+    edge that follows another shape's border. [angles]
+13. **One owner per pixel; keep features as data.** When a helper draws a part, take its area out of the traced
+    passes, and lay every paper ring before any ink. Keep hand-drawn features as point lists, so an expression
+    change is a switch, not a redraw. [expressions, pool]
 
-20. **A comment is one example of a class.** Twice a pinned comment ("the iris runs past its outline") turned out
-    to hold on several faces. Before fixing, look at every instance: `tools.boxes_of(mask)` gives a box round each
-    detected piece, and `tools.beside(ref, drawn, boxes)` puts each one next to the reference. Reply only after
-    the whole set is right. `review.py --each iris` does it in one line.
-21. **Open a pin with `tools.triptych`.** Reference, drawing and colour classes round the point, in one row. It
-    says at once whether the classes are wrong (a prep or detection bug) or the drawing is (`review.py --pin X Y`).
-22. **Try detection without drawing.** Masks are decided before the first ink, so `tools.run_until('panel.py',
-    marker)` returns them in seconds instead of a full build. Print a line of stats per detection (area, colour
-    share, what lies beside it); a false one (hair read as an iris, a cheek as an eye) stands out, and a gate on
-    context (an amber core and an eye white beside it) removes it more surely than any colour threshold.
-23. **A brow is one stroke, thick to thin.** `face.brow_stroke(wedge, cand)` follows the reference's thin tail
-    from the wedge, measures width across the stroke (down a column overstates a sloping brow), drops a steep
-    fringe tip with a level opening, and only narrows after the widest point. Lay `face.brow_ring` for all brows,
-    then ink them. A brow drawn darker than the hair, or touching a fringe tip, is found by cutting the dark
-    pixels free of the hair mass with a 3 px gap, not by colour.
-24. **Use the reference's own outlines as borders.** `face.iris_to_rim` fills an iris out to its drawn rim and
-    nothing past it; a hull of colours stops short where the iris is pale and runs over where the white is
-    shaded. Likewise a shadow cast by one part comes from that part only: `face.eye_white` takes the lash band,
-    not every dark pixel, or the iris's lower rim casts tone under the iris.
-25. **Zones overlap: say which wins.** The eye zone reached the ears, and a dark lock over an ear was taken for a
-    lash band and inked solid. Where two zones meet, decide the owner by what lies beside it (a lash band touches
-    an eye white), not by which zone came first.
+**Testing and review**
 
-Learned from a published page (measured, not kept):
-
-26. **Leave the colour art's shading out.** A manga inker keeps skin white (only the shadow under the chin and
-    the one the hair casts stay), draws the nose as one stroke, and puts the weight into a few places: one
-    continuous outline round the figure, heavier than the inner lines; the upper lash band, the heaviest mark on
-    the face; a few blacks. `face.manga_iris` draws a mostly paper iris, `face.lid_dashes` a lower lid as
-    dashes, and `effects.halo` the white gap that cuts a figure off a patterned background.
+14. **A test is cheap, the sheet is expensive.** Try each part with `tools.fragment`, or a few poses side by side
+    in a small script (seconds), with two or three variants; only what works there goes onto the sheet. [rice,
+    angles]
+15. **A fix to one instance can break another: look at all of them every round.** `tools.strip` (one part of
+    every figure), `tools.boxes_of` + `tools.beside` (every detected piece beside the reference), the whole
+    angles sheet plus close-ups. A pinned comment is usually one example of a class. [expressions, grid, angles]
+16. **Open a comment with the right tool.** `tools.pin` turns "68% from the left" into the area beside the
+    reference; `tools.triptych` adds the colour classes, so you see whether detection or drawing is wrong. When
+    the comment names a part ("the ears are in odd places"), ask `tools.owners(sh, [(x, y)])` which call drew
+    there before fixing that part: it was the hair's hem. `tools.layers` shows reference, drawing and masks side
+    by side (`tools.keep` + `DUMP=m.npz`). [pool, grid, expressions, angles]
+17. **Send `tools.before_after` with every round,** and review area by area at print size, writing the weak spots
+    down before calling it done. [pool, expressions]
+18. **Ask before a convention that changes the character's look.** A manga shorthand that sounds structural (a
+    nose tip breaking the far cheek) changed her design and was reverted. Fix the underlying shape first; offer
+    the stylistic exaggeration as a choice. [angles]
 
 ## Examples
 
@@ -233,6 +222,8 @@ Learned from a published page (measured, not kept):
 - `examples/expressions_grid/`: nine expressions of a boy in a 3 x 3 grid with a dark collar; irises layered by
   position and filled to their rim, brows as single tapered strokes, gritted teeth, a blush band (see its
   README). Its `review.py` has `--pin` and `--each`.
+- `examples/pencil_sketch/`: a girl's bust drawn without a reference: two pose thumbnails, the pencil
+  construction, then ink over it. Shows the sketch layer and `manga.sketch` (see its README).
 - `examples/rice_field/`: a single landscape panel (paddies, village, mountains, a walker) drawn from a reference
   image. It shows line tone for water, dot tone for land, and hand-drawn seedlings and figure (see its README).
 

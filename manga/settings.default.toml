@@ -93,6 +93,16 @@ taper_in_mm = 0.8
 taper_out_mm = 1.5
 wobble_mm = 0.02
 
+[pens.pencil]         # the sketch layer's pencil (Sheet.pencil): soft, grainy, never in the page or print
+min_mm = 0.12
+max_mm = 0.32
+gamma = 1.0
+taper_in_mm = 0.6
+taper_out_mm = 1.2
+wobble_mm = 0.04
+rough = 0.25
+ink = 0.6
+
 
 
 # ---------------------------------------------------------------- humanize: a hand draws the lines (manga/humanize)
