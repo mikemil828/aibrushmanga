@@ -60,7 +60,7 @@ def rpoly(pts):
 BLACK = 0.08          # reference lightness below which a place is truly black (the darkest ~5 % of the image)
 
 
-def dark(sh, mask):
+def dark(sh, mask, kind='dot', angle=45.0):
     """A dark area, honest to the reference: solid black only where the reference is black; elsewhere a dark
     dot tone in three flat steps by how dark the reference is there, so dark green or dark bark reads as tone."""
     Ld = nd.gaussian_filter(L, 2.5)
@@ -69,7 +69,7 @@ def dark(sh, mask):
     lv = np.select([Ld < 0.14, Ld < 0.22], [0.82, 0.7], 0.58)
     rest = m & ~blk
     sh.fill(upm(rest), mode='white')
-    lay(sh, rest, lv)
+    lay(sh, rest, lv, kind=kind, angle=angle)
     sh.fill(upm(blk))
 
 
@@ -91,7 +91,9 @@ def background(sh):
     Lb = nd.gaussian_filter(L, 3.5) * (1 - near_gap) + nd.gaussian_filter(L, 1.2) * near_gap
     # flat steps by value, then thinned toward the gap
     lv = np.select([Lb > 0.84, Lb > 0.72, Lb > 0.60, Lb > 0.48, Lb > 0.34], [0.0, 0.1, 0.2, 0.3, 0.4], 0.52)
-    lv = lv * (0.8 + 0.2 * HZ)                     # the reference already lightens toward the gap; only a touch more
+    lv = lv * (0.7 + 0.15 * HZ)                    # kept light, so the dark trunks stand clear of it
+    glow = np.clip(1 - np.hypot(XX - VP[0], (YY - VP[1]) * 1.3) / 260, 0, 1) ** 1.5
+    lv = lv * (1 - 0.65 * glow)                     # the light at the end of the path
     lv = lv + 0.14 * np.clip(1 - YY / 320, 0, 1) * (Lb < 0.62)
     lv = np.where(lv < 0.04, 0.0, lv)
     # far trunks: vertical structure darker than what's around it, one step darker, kept upright
@@ -187,7 +189,7 @@ def trunk(sh, name, t):
         lit = m & ~shadow
         sh.fill(pm_, mode='white')
         tone(sh, upm(lit), level=0.16, lpi=LPI * 0.8, kind='line', angle=0)   # sunlit bark: a vertical grain
-        dark(sh, shadow)
+        dark(sh, shadow, kind='line', angle=0)        # bark: a vertical line screen, so trunks part from the dotted forest
         sh.fill(upm(fl_w), mode='white')
         sh.fill(upm(fl_b))
         bark_lines(sh, t, upm(lit), rng)
@@ -231,8 +233,38 @@ def undergrowth(sh):
     band = (YY > top[None, :]) & (XX > 560) & (XX < 1380) & ~Z['ground'] & ~Z['near']
     lay(sh, band, 0.12)
     pts = np.c_[xs[560:1380:2], top[560:1380:2]]
-    for k in range(0, len(pts) - 8, 7):
-        FR.line(sh, pts[k:k + 9], pen='maru', pressure=0.28, taper=(0.4, 0.4), seed=170 + k)
+
+
+# branches read off the reference (ref px), from the trunk out to the tip; drawn before the near trunks so each
+# trunk covers its branch's root
+BRANCHES = [
+    [(125, 125), (95, 85), (60, 50), (25, 25)], [(130, 95), (115, 50), (100, 0)],
+    [(140, 205), (175, 165), (210, 130), (240, 110)],
+    [(520, 110), (490, 75), (455, 40), (420, 0)], [(500, 100), (450, 80), (400, 65), (370, 55)],
+    [(585, 95), (640, 70), (720, 45), (800, 22), (850, 10)], [(595, 120), (650, 90), (705, 65), (760, 45)],
+    [(705, 150), (750, 100), (800, 60), (840, 40)], [(712, 185), (760, 150), (810, 125), (850, 112)],
+    [(1372, 140), (1330, 110), (1290, 80), (1245, 40), (1210, 10)],
+    [(1630, 160), (1590, 135), (1540, 110), (1490, 85), (1460, 75)],
+    [(1765, 205), (1805, 180), (1845, 150), (1880, 115), (1900, 95)],
+    [(1150, 105), (1115, 70), (1080, 45), (1045, 30)],
+]
+
+
+def branches(sh):
+    for k, br in enumerate(BRANCHES):
+        C = geom.catmull(np.array(br, float), 8)
+        n = len(C)
+        t = np.linspace(0, 1, n)
+        nr = geom.normals(C)
+        hw = (6.5 * (1 - t) + 1.2 * t)[:, None]
+        poly = np.vstack([C + nr * hw, (C - nr * hw)[::-1]])
+        pp = rpoly(poly)
+        sh.fill(pp, mode='white')
+        tone(sh, pp, level=0.82, lpi=LPI)
+        sh.stroke(pp + pp[:1], pen='maru', pressure=0.4, taper=(0, 0), seed=17000 + k)
+        # the lit upper edge of each branch
+        FR.line(sh, (C - nr * hw * 0.55)[2:-3], pen='white', mode='white', pressure=0.1, taper=(0.5, 1.5),
+                seed=17100 + k)
 
 
 def bushes(sh):
@@ -269,6 +301,7 @@ def all_trunks(sh, which=None):
             trunk(sh, name, t)
     bushes(sh)
     undergrowth(sh)
+    branches(sh)
     for name, t in trunks.TRUNKS.items():
         if t['depth'] == 'near' and (which is None or name in which):
             trunk(sh, name, t)
@@ -332,7 +365,9 @@ def ground(sh):
     lab, nl = nd.label(lit)
     big = np.zeros(nl + 1, bool); big[1:] = nd.sum(lit, lab, np.arange(1, nl + 1)) > 500
     lit = big[lab]
-    lit = nature.clump_edge(lit, np.random.default_rng(35)) & g
+    over = nd.binary_dilation(Z['ground'], iterations=14) & ~Z['near'] & ~Z['mid'] & ~Z['path']
+    lit = nature.clump_edge(lit, np.random.default_rng(35), radius=(4.0, 9.0), out=3.0) & (g | over)
+    sh.fill(upm(lit & ~g), mode='white')
     corner = smooth((YY > 880) & ((XX < 600) | (XX > 1400)), 14)   # the foreground corners stay dark behind the ferns
     lit &= ~corner
     dark_m = smooth(g & (Lg < 0.19), 5) & g & ~lit
@@ -368,9 +403,19 @@ def path(sh):
     p = Z['path']
     Lp = nd.gaussian_filter(L, 1.5)
     sh.fill(upm(p), mode='white')
-    shadow = smooth(p & (Lp < 0.45), 1.2) & p
-    lay(sh, shadow, np.where(YY > 960, 0.45, 0.3))
-    prep.ink_outline(sh, upm(p), pen='maru', pressure=(0.2, 0.45), seed=400)
+    shadow = smooth(p & (Lp < 0.50), 1.0) & p
+    lab, n = nd.label(shadow)
+    keep = np.zeros(n + 1, bool); keep[1:] = nd.sum(shadow, lab, np.arange(1, n + 1)) > 12
+    shadow = nature.clump_edge(keep[lab], np.random.default_rng(401), step=(3, 6), radius=(1.5, 3.5), out=0.5) & p
+    lay(sh, p & ~shadow, 0.08)                                 # the sunlit earth: a breath of tone
+    lay(sh, shadow, np.where(YY > 960, 0.42, 0.3))
+    nature.scallops(sh, shadow & (YY > 860), P, np.random.default_rng(402), step=(3, 6), bulge=0.3,
+                    pressure=0.2, skip=0.4, seed=4100)
+    # the path's edges: broken, the moss spilling over them
+    f = nd.gaussian_filter(p.astype(np.float32), 1.5)
+    prep.ink_contour(sh, f, min_len=20, min_run=5, tol=0.6, simplify_first=True, piece=10, pen='maru',
+                     pressure=0.35, to_page=P, seed=400,
+                     keep=lambda Q: np.random.default_rng(int(Q[0, 0] * 7 + Q[0, 1])).random(len(Q)) > 0.0)
     # a few pebbles in the sunlit patches, smaller and fewer further away
     rng = np.random.default_rng(44)
     ys, xs = np.nonzero(p & ~shadow & (YY > 880))
