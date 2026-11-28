@@ -67,7 +67,7 @@ HZ = haze()
 # ------------------------------------------------------------------ background: canopy, far trunks, undergrowth
 def background(sh):
     back = Z['back']
-    Lb = nd.gaussian_filter(L, 2.0)
+    Lb = nd.gaussian_filter(L, 3.5)                  # broad masses: the drawn edges carry the detail
     # flat steps by value, then thinned toward the gap
     lv = np.select([Lb > 0.62, Lb > 0.45, Lb > 0.30], [0.14, 0.24, 0.36], 0.5)
     lv = lv * HZ ** 1.3
@@ -116,6 +116,20 @@ def background(sh):
         if ln > 14:
             FR.line(sh, cen[1:8], pen='maru', pressure=0.14, taper=(0.3, 0.8), seed=13000 + i)
         nleaf += 1
+    # deeper in, leaves are drawn as clusters: the edge of each lit clump and of each lighter mass of foliage
+    # becomes a row of small arcs (the inker's foliage shorthand), lighter with depth
+    deep = leaf & (YY >= 330)
+    lab, n = nd.label(deep)
+    area = nd.sum(deep, lab, np.arange(1, n + 1))
+    keep = np.zeros(n + 1, bool); keep[1:] = area >= 60
+    rng = np.random.default_rng(130)
+    nature.scallops(sh, keep[lab], P, rng, step=(4, 7), bulge=0.4, pressure=0.4, seed=14000)
+    mass = smooth(back & (Lb > 0.45) & (YY < 470) & ~leaf & (HZ > 0.4), 2.0)
+    lab, n = nd.label(mass)
+    area = nd.sum(mass, lab, np.arange(1, n + 1))
+    keep = np.zeros(n + 1, bool); keep[1:] = area >= 150
+    nature.scallops(sh, keep[lab], P, rng, step=(5, 9), bulge=0.45, skip=0.3, pressure=0.32, seed=15000,
+                    keep=lambda Q: geom.normals(Q)[:, 1] < 0.3)
     print('canopy leaves', nleaf)
     # the undergrowth's lit leaves: tops only
     lit = back & (Lb > 0.62) & (G_ > B_) & (YY >= 560)
@@ -258,6 +272,8 @@ def mossy_bases():
     rng = np.random.default_rng(81)
     xs = np.arange(RW)
     h = 45 + 18 * np.sin(xs / 31.0) + nd.gaussian_filter1d(rng.normal(0, 14, RW), 4)
+    h += 150 * np.exp(-((xs - 1395) / 45.0) ** 2)            # the big right trunk: moss runs up its root flare
+    h += 35 * (xs < 330)                                      # the left trunk's flare sits deeper in the moss
     band = Z['near'] & (YY > (gl - np.clip(h, 15, 90))[None, :])
     return nature.clump_edge(band, rng, radius=(3.0, 6.0)) & (Z['near'] | Z['ground'])
 
@@ -272,6 +288,8 @@ def ground(sh):
     big = np.zeros(nl + 1, bool); big[1:] = nd.sum(lit, lab, np.arange(1, nl + 1)) > 500
     lit = big[lab]
     lit = nature.clump_edge(lit, np.random.default_rng(35)) & g
+    corner = smooth((YY > 880) & ((XX < 600) | (XX > 1400)), 14)   # the foreground corners stay dark behind the ferns
+    lit &= ~corner
     dark = smooth(g & (Lg < 0.19), 5) & g & ~lit
     dark |= g & ~lit & smooth((YY > 900) & ((XX < 600) | (XX > 1400)), 14)      # the foreground corners: black, no camouflage
     shade = g & ~lit & ~dark
@@ -381,6 +399,8 @@ def roots(sh):
         root(sh, r['c'], r['w'], r['lit'], 500 + 10 * k)
 
 
+CRACKS = [[(1372, 915), (1380, 950), (1372, 990), (1378, 1030)], [(1440, 903), (1452, 940), (1470, 965)],
+          [(1380, 950), (1420, 968), (1462, 1000)]]
 ROCK_R = [(1335, 940), (1370, 912), (1420, 900), (1470, 905), (1500, 930), (1505, 990), (1490, 1040), (1440, 1085),
           (1330, 1085), (1322, 1010)]
 
@@ -391,7 +411,8 @@ def rocks(sh):
     keep = np.zeros(n + 1, bool); keep[1:] = [c[1] < 350 for c in cx]
     hand = np.zeros_like(Z['rock'])
     im = Image.new('L', (RW, RH), 0)
-    ImageDraw.Draw(im).polygon(ROCK_R, fill=1)
+    C = geom.catmull(np.vstack([ROCK_R, ROCK_R[:1]]).astype(float), 8)
+    ImageDraw.Draw(im).polygon([tuple(q) for q in C], fill=1)
     m = smooth(keep[lab], 2.0) | np.asarray(im, bool)
     pm_ = upm(m)
     sh.fill(pm_, mode='white')
@@ -400,6 +421,8 @@ def rocks(sh):
     sh.fill(upm(pale), mode='white')
     prep.ink_outline(sh, upm(pale), pen='maru', pressure=(0.2, 0.4), seed=610)
     prep.ink_outline(sh, pm_, pen='g_pen', pressure=(0.4, 0.8), seed=600)
+    for k, cr in enumerate(CRACKS):                              # a few cracks, the rock's planes
+        FR.line(sh, cr, pen='g_pen', pressure=0.35, taper=(0.3, 1.5), seed=620 + k)
 
 
 # ------------------------------------------------------------------ ferns and plants (drawn)
@@ -463,9 +486,9 @@ def frond(sh, rachis, plen, lit=0.8, seed=0, angle=64, width=0.36, gap=1.25, sha
 
 
 # broadleaf plants: a stem with oval leaflets in pairs (ref px, tip -> base)
-PLANTS = [dict(r=[(1535, 975), (1540, 1010), (1546, 1050), (1550, 1088)], plen=52, seed=11),
-          dict(r=[(1440, 990), (1442, 1030), (1446, 1088)], plen=44, seed=12),
-          dict(r=[(185, 808), (184, 850), (182, 900), (180, 945)], plen=34, seed=13)]
+PLANTS = [dict(r=[(1535, 975), (1540, 1010), (1546, 1050), (1550, 1088)], plen=70, seed=11),
+          dict(r=[(1440, 990), (1442, 1030), (1446, 1088)], plen=58, seed=12),
+          dict(r=[(185, 808), (184, 850), (182, 900), (180, 945)], plen=42, seed=13)]
 
 
 def ferns(sh):
