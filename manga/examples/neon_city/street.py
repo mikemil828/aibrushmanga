@@ -1,0 +1,70 @@
+"""Hand data for the neon-city panel, read off ref.png with tools.gridcrop (reference px).
+
+Things colour can't draw: the poles, lamps and traffic lights, the taxi, the umbrellas, the railings on the two
+foreground roofs, and the crosswalk areas (the stripes inside them are found by value).
+"""
+
+# poles: (x, y_top, y_bottom, width px)
+POLES = [(683, 520, 890, 7), (862, 468, 672, 5), (940, 462, 612, 1.8), (985, 455, 592, 1.4), (1015, 452, 575, 1.1),
+         (1228, 500, 892, 7), (1163, 466, 642, 5), (1128, 470, 600, 3.5)]
+# lamp arms: a curve from the pole to the lamp head, and the head as (x, y, length)
+LAMPS = [([(683, 535), (700, 512), (735, 508), (765, 511)], (757, 512, 16)),
+         ([(862, 482), (872, 470), (890, 468), (905, 471)], (899, 472, 11)),
+         ([(940, 472), (948, 462), (962, 461), (972, 464)], (967, 465, 8)),
+         ([(1228, 515), (1215, 503), (1185, 500), (1150, 503)], (1158, 505, 16)),
+         ([(1163, 478), (1155, 469), (1138, 467), (1120, 470)], (1126, 471, 11))]
+# traffic lights: arm from (x0, y) to (x1, y), box (x0, y0, x1, y1), lamps [(x, y, r)] (paper = lit)
+SIGNALS = [((690, 682), (765, 682), (762, 668, 818, 696), [(778, 682, 7), (800, 682, 7)]),
+           ((870, 553), (925, 553), (925, 546, 962, 561), [(934, 553, 4), (950, 553, 4)]),
+           ((1222, 641), (1128, 641), (1075, 627, 1128, 656), [(1092, 642, 7), (1112, 642, 7)])]
+ROUND_SIGN = (678, 716, 14)
+BOLLARD = [(650, 858), (664, 858), (664, 905), (650, 905)]
+
+# the taxi, side view toward the right
+TAXI = [(821, 775), (826, 769), (847, 762), (860, 748), (910, 750), (927, 763), (948, 768), (957, 774), (958, 786),
+        (953, 798), (900, 800), (850, 800), (823, 791)]
+TAXI_WINDOWS = [(857, 763), (866, 752), (905, 753), (921, 768), (918, 779), (858, 778)]
+TAXI_BELT = [(822, 783), (945, 786)]
+TAXI_WHEELS = [(848, 796, 7), (925, 798, 7.5)]
+TAXI_ROOF = (880, 744, 4.5)
+TAXI_LIGHTS = [(824, 777, 3), (945, 788, 3.5)]
+
+# umbrellas: (left x, rim y, right x, top y) - clear plastic, a dome with ribs
+UMBRELLAS = [(1029, 813, 1076, 797), (1059, 801, 1103, 786), (721, 768, 765, 752), (743, 758, 786, 741),
+             (819, 684, 857, 667), (1165, 705, 1200, 688), (1174, 779, 1221, 760), (1242, 830, 1296, 806)]
+# boxes that hold one walker each (their silhouettes come from the reference's black)
+WALKERS = [(1033, 815, 1066, 880), (1062, 802, 1096, 872), (733, 768, 756, 824), (757, 760, 781, 814),
+           (832, 684, 848, 722), (1177, 705, 1196, 752), (1188, 779, 1212, 832), (1255, 830, 1295, 892),
+           (889, 615, 905, 654), (914, 598, 928, 632)]
+
+# crosswalk areas: stripes inside them are the bright parts
+CROSSWALKS = [[(762, 826), (1168, 826), (1172, 907), (728, 907)],
+              [(392, 935), (615, 965), (600, 1080), (385, 1080)],
+              [(1228, 955), (1400, 985), (1405, 1080), (1240, 1080)]]
+
+# railings on the foreground roofs: (top rail, bottom rail, posts every n px)
+RAILINGS = [([(92, 672), (236, 678)], [(92, 735), (236, 730)], 22),
+            ([(1596, 622), (1822, 626)], [(1596, 660), (1822, 662)], 24),
+            ([(1600, 636), (1920, 776)], [(1600, 670), (1920, 815)], 22)]
+
+# the far crosswalk: stripes too small to find, drawn as (x, width) along one band
+FAR_STRIPES = [(958 + 12.5 * i, 6.5) for i in range(14)]
+FAR_BAND = (600, 616)
+
+
+def crosswalk_stripes():
+    """Stripe quads (reference px). The main crossing's stripe edges run to the vanishing point; the two side
+    crossings have stripes across them, tilted with their near edge."""
+    vx, vy = 1062, 470
+    out = []
+    for i in range(14):                                   # main crossing: bottom edge at y 905
+        xa, xb = 737 + 31.8 * i, 737 + 31.8 * i + 19
+        ya, yb = 905, 827
+        f = (ya - yb) / (ya - vy)
+        out.append([(xa + (vx - xa) * f, yb), (xb + (vx - xb) * f, yb), (xb, ya), (xa, ya)])
+    for (x0, x1, y0, slope, period, w) in ((385, 620, 940, 0.134, 20, 11), (1225, 1410, 962, 0.17, 17, 9.5)):
+        y = y0
+        while y < 1090:
+            out.append([(x0, y), (x1, y + slope * (x1 - x0)), (x1, y + w + slope * (x1 - x0)), (x0, y + w)])
+            y += period
+    return out

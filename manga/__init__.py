@@ -12,7 +12,7 @@ from .sheet import Sheet
 from .pens import Pen, PENS
 from .hatch import hatch
 from .tone import tone
-from . import effects, prep, geom, trace, nature, water, tools, face, sketch
+from . import effects, prep, geom, trace, nature, water, tools, face, sketch, city
 from .frame import Frame
 from . import settings
 
