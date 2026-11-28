@@ -7,7 +7,9 @@ Decided before drawing:
     either side of it (T3 left, D right) and the ferns in the bottom corners. Secondary: the other near trunks
     and the moss banks with their roots. Background: the canopy, the mid and far trunks, the undergrowth: broader,
     lighter and with fewer lines the further back they are.
-  * Depth by value, the way an inker does a forest: near trunks solid black with the sunlit bark scraped white and
+  * Solid black only where the reference itself is black (lightness < BLACK); every other dark area is a dark dot
+    tone in flat steps by the reference's value (Michael's rule, round 4).
+  * Depth by value, the way an inker does a forest: near trunks dark (black only where the reference is) with the sunlit bark scraped white and
     a heavy G-pen outline, heavier on the side away from the light (upper left); mid trunks a dark dot tone with a
     thin maru outline; far trunks and canopy tone only, no lines, fading to paper toward the bright gap at the
     end of the path.
@@ -53,6 +55,22 @@ up, upm, P, lay = FR.up, FR.upm, FR.P, FR.lay
 def rpoly(pts):
     """Reference-px polygon -> page polygon (for fill/tone, which take point lists)."""
     return [P(x, y) for x, y in pts]
+
+
+BLACK = 0.08          # reference lightness below which a place is truly black (the darkest ~5 % of the image)
+
+
+def dark(sh, mask):
+    """A dark area, honest to the reference: solid black only where the reference is black; elsewhere a dark
+    dot tone in three flat steps by how dark the reference is there, so dark green or dark bark reads as tone."""
+    Ld = nd.gaussian_filter(L, 2.5)
+    m = np.asarray(mask, bool)
+    blk = smooth(m & (Ld < BLACK), 2.0) & m
+    lv = np.select([Ld < 0.14, Ld < 0.22], [0.82, 0.7], 0.58)
+    rest = m & ~blk
+    sh.fill(upm(rest), mode='white')
+    lay(sh, rest, lv)
+    sh.fill(upm(blk))
 
 
 def haze():
@@ -157,7 +175,7 @@ def trunk(sh, name, t):
         lit = m & ~shadow
         sh.fill(pm_, mode='white')
         tone(sh, upm(lit), level=0.16, lpi=LPI * 0.8, kind='line', angle=0)   # sunlit bark: a vertical grain
-        sh.fill(upm(shadow))
+        dark(sh, shadow)
         sh.fill(upm(fl_w), mode='white')
         sh.fill(upm(fl_b))
         bark_lines(sh, t, upm(lit), rng)
@@ -290,12 +308,12 @@ def ground(sh):
     lit = nature.clump_edge(lit, np.random.default_rng(35)) & g
     corner = smooth((YY > 880) & ((XX < 600) | (XX > 1400)), 14)   # the foreground corners stay dark behind the ferns
     lit &= ~corner
-    dark = smooth(g & (Lg < 0.19), 5) & g & ~lit
-    dark |= g & ~lit & smooth((YY > 900) & ((XX < 600) | (XX > 1400)), 14)      # the foreground corners: black, no camouflage
-    shade = g & ~lit & ~dark
+    dark_m = smooth(g & (Lg < 0.19), 5) & g & ~lit
+    dark_m |= g & ~lit & smooth((YY > 900) & ((XX < 600) | (XX > 1400)), 14)    # the foreground corners: dark, no camouflage
+    shade = g & ~lit & ~dark_m
     # lit moss stays paper; the shade is one tone, its edge a row of moss clumps, not a smooth line
     tone(sh, upm(shade), level=0.42, lpi=LPI)
-    sh.fill(upm(dark))
+    dark(sh, dark_m)
     rng = np.random.default_rng(34)
     # dappled shade on the sunlit moss: a light tone, clumpy edged, from the reference's darker greens
     L2 = nd.gaussian_filter(L, 2.5)
