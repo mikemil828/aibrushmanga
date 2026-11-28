@@ -368,6 +368,8 @@ def ground(sh):
     over = nd.binary_dilation(Z['ground'], iterations=14) & ~Z['near'] & ~Z['mid'] & ~Z['path']
     lit = nature.clump_edge(lit, np.random.default_rng(35), radius=(4.0, 9.0), out=3.0) & (g | over)
     sh.fill(upm(lit & ~g), mode='white')
+    global LIT_MOSS
+    LIT_MOSS = lit
     corner = smooth((YY > 880) & ((XX < 600) | (XX > 1400)), 14)   # the foreground corners stay dark behind the ferns
     lit &= ~corner
     dark_m = smooth(g & (Lg < 0.19), 5) & g & ~lit
@@ -434,12 +436,14 @@ ROOTS = [
     dict(c=[(1333, 890), (1328, 912), (1320, 947), (1313, 973), (1300, 1000), (1285, 1030)], w=(12, 6), lit=True),
     dict(c=[(1300, 995), (1267, 1000), (1240, 1008), (1213, 1013), (1187, 1023), (1160, 1037), (1120, 1060),
             (1090, 1080)], w=(8, 5), lit=True),
-    dict(c=[(470, 800), (520, 850), (560, 887), (580, 900), (610, 920), (643, 933), (670, 947), (700, 973),
-            (727, 993), (747, 1020), (767, 1047), (787, 1075)], w=(15, 7), lit=False),
-    dict(c=[(687, 913), (710, 927), (737, 940), (760, 957), (787, 973), (813, 993), (840, 1007), (867, 1020),
-            (895, 1028)], w=(9, 4), lit=False),
-    dict(c=[(600, 933), (640, 967), (653, 1013), (660, 1060), (662, 1085)], w=(10, 6), lit=False),
-    dict(c=[(740, 1027), (775, 1045), (813, 1060), (860, 1082)], w=(8, 5), lit=False),
+    # the left trunk's roots (read off the reference): one main root runs out of the trunk's flare down to the
+    # path, the others branch off it. Each branch starts inside its parent and the parent is drawn last, so the
+    # joins are hidden; the main root starts inside the trunk and is clipped by it, so it grows out of the trunk.
+    dict(c=[(598, 892), (590, 930), (600, 975), (615, 1030), (628, 1085)], w=(10, 2), lit=False),
+    dict(c=[(648, 918), (652, 965), (675, 1015), (720, 1055), (760, 1085)], w=(10, 2), lit=False),
+    dict(c=[(708, 955), (740, 995), (800, 1045), (860, 1082)], w=(8, 1.5), lit=False),
+    dict(c=[(500, 780), (535, 820), (565, 857), (600, 890), (645, 917), (700, 952), (760, 985), (830, 1010),
+            (900, 1032), (960, 1046)], w=(18, 1.5), lit=False),
 ]
 
 
@@ -464,9 +468,9 @@ def root(sh, c, w, lit, seed):
     tone(sh, rpoly(np.vstack([dn, sh_dn[::-1]])), level=0.7, lpi=LPI, soft_mm=0.6)
     sh.fill(pp, mode='white')
     lower = np.vstack([C, dn[::-1]])
-    tone(sh, rpoly(lower), level=0.30 if lit else 0.55, lpi=LPI)
+    tone(sh, rpoly(lower), level=0.30 if lit else 0.7, lpi=LPI)
     if not lit:
-        tone(sh, rpoly(np.vstack([up_, C[::-1]])), level=0.25, lpi=LPI)
+        tone(sh, rpoly(np.vstack([up_, C[::-1]])), level=0.42, lpi=LPI)
     FR.line(sh, dn, pen='g_pen', pressure=0.55, taper=(0.4, 1.0), seed=seed)
     if not lit:                                                 # in shade: the top catches a thin rim of light
         FR.line(sh, up_, pen='maru', pressure=0.3, taper=(0.4, 1.0), seed=seed + 1)
@@ -485,8 +489,10 @@ def root(sh, c, w, lit, seed):
 
 
 def roots(sh):
-    for k, r in enumerate(ROOTS):
-        root(sh, r['c'], r['w'], r['lit'], 500 + 10 * k)
+    # roots grow out of the trunk and from under the sunlit moss: both cover their starts
+    with sh.clip(~upm(Z['near'] | (LIT_MOSS & (XX < 700)))):
+        for k, r in enumerate(ROOTS):
+            root(sh, r['c'], r['w'], r['lit'], 500 + 10 * k)
 
 
 # the right rock: a slab leaning back under the mossy bank, its face crossed by a band of sunlight broken by
