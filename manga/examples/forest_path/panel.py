@@ -85,17 +85,20 @@ HZ = haze()
 # ------------------------------------------------------------------ background: canopy, far trunks, undergrowth
 def background(sh):
     back = Z['back']
-    Lb = nd.gaussian_filter(L, 3.5)                  # broad masses: the drawn edges carry the detail
+    # broad masses up in the canopy (the drawn edges carry the detail); finer near the gap, where the far trunks
+    # and bushes are only a few px wide
+    near_gap = np.clip(1.6 - 1.6 * HZ, 0, 1) * (YY > 380)
+    Lb = nd.gaussian_filter(L, 3.5) * (1 - near_gap) + nd.gaussian_filter(L, 1.2) * near_gap
     # flat steps by value, then thinned toward the gap
-    lv = np.select([Lb > 0.62, Lb > 0.45, Lb > 0.30], [0.14, 0.24, 0.36], 0.5)
-    lv = lv * HZ ** 1.3
+    lv = np.select([Lb > 0.84, Lb > 0.72, Lb > 0.60, Lb > 0.48, Lb > 0.34], [0.0, 0.1, 0.2, 0.3, 0.4], 0.52)
+    lv = lv * (0.8 + 0.2 * HZ)                     # the reference already lightens toward the gap; only a touch more
     lv = lv + 0.14 * np.clip(1 - YY / 320, 0, 1) * (Lb < 0.62)
-    lv = np.where(lv < 0.05, 0.0, lv)
+    lv = np.where(lv < 0.04, 0.0, lv)
     # far trunks: vertical structure darker than what's around it, one step darker, kept upright
     Lv = nd.gaussian_filter(L, (14, 1.5))
     far = back & (Lv < nd.gaussian_filter(L, 12) - 0.06) & (YY > 250) & (YY < 820)
     far = nd.binary_opening(far, structure=np.ones((9, 1)))
-    lv = np.where(far, np.clip(lv + 0.14, 0.18, 0.6) * (0.45 + 0.55 * HZ), lv)
+    lv = np.where(far, np.clip(lv + 0.14, 0.24, 0.62), lv)
     lay(sh, back, lv)
     # the canopy's sunlit leaves: each one paper, scraped out of the tone. Near the top (closest to us, biggest)
     # each gets a closed maru outline; deeper in, the shapes alone, so the canopy recedes
@@ -154,6 +157,15 @@ def background(sh):
     f = nd.gaussian_filter(lit.astype(np.float32), 1.2)
     prep.ink_contour(sh, f, min_len=14, keep=lambda Q: (geom.normals(Q)[:, 1] < -0.2), min_run=3, tol=0.6,
                      simplify_first=True, piece=14, pen='maru', pressure=0.22, to_page=P, seed=110)
+    litfar = back & (Lv > nd.gaussian_filter(L, 12) + 0.06) & (YY > 300) & (YY < 800) & (G_ < R_ + 0.05)
+    litfar = nd.binary_opening(litfar, structure=np.ones((15, 1))) & nd.binary_opening(litfar, structure=np.ones((1, 3)))
+    sh.fill(upm(litfar), mode='white')
+    lf = nd.gaussian_filter(smooth(litfar, 1.0).astype(np.float32), 1.0)
+    prep.ink_contour(sh, lf, min_len=30, keep=lambda Q: np.abs(geom.normals(Q)[:, 0]) > 0.8, min_run=10, tol=0.6,
+                     simplify_first=True, piece=30, pen='maru', pressure=0.16, to_page=P, seed=165)
+    ff = nd.gaussian_filter(smooth(far, 1.5).astype(np.float32), 1.0)
+    prep.ink_contour(sh, ff, min_len=30, keep=lambda Q: np.abs(geom.normals(Q)[:, 0]) > 0.8, min_run=10, tol=0.6,
+                     simplify_first=True, piece=30, pen='maru', pressure=0.2, to_page=P, seed=160)
     return far
 
 
@@ -181,7 +193,7 @@ def trunk(sh, name, t):
         bark_lines(sh, t, upm(lit), rng)
         prep.ink_outline(sh, pm_, pen='g_pen', pressure=(0.45, 0.95), seed=200 + len(name))
     else:
-        fade = 0.55 + 0.45 * float(HZ[m].mean())
+        fade = 0.75 + 0.25 * float(HZ[m].mean())
         Lsh = nd.gaussian_filter(L, 2.5)
         shadow = m & (Lsh < 0.42)
         shadow = nd.gaussian_filter(shadow.astype(np.float32), 1.5) > 0.5
@@ -217,8 +229,7 @@ def undergrowth(sh):
     lump = 22 + 14 * np.sin(xs / 23.0 + 1.3) + 9 * np.sin(xs / 9.0) + nd.gaussian_filter1d(rng.normal(0, 9, RW), 3)
     top = gl - np.clip(lump, 6, 60)
     band = (YY > top[None, :]) & (XX > 560) & (XX < 1380) & ~Z['ground'] & ~Z['near']
-    sh.fill(upm(band), mode='white')
-    lay(sh, band, np.clip(0.22 * HZ, 0, 1))
+    lay(sh, band, 0.12)
     pts = np.c_[xs[560:1380:2], top[560:1380:2]]
     for k in range(0, len(pts) - 8, 7):
         FR.line(sh, pts[k:k + 9], pen='maru', pressure=0.28, taper=(0.4, 0.4), seed=170 + k)
@@ -227,13 +238,29 @@ def undergrowth(sh):
 def bushes(sh):
     """The sunlit undergrowth in front of the mid trunks' feet, so they stand in it instead of on a ruled line."""
     Lb = nd.gaussian_filter(L, 2.0)
-    m = (YY > 560) & ~Z['ground'] & ~Z['near'] & (G_ > R_ + 0.03) & (Lb > 0.40)
+    m = (YY > 520) & ~Z['ground'] & ~Z['near'] & (G_ > R_ + 0.03) & (Lb > 0.40)
     m = smooth(m, 2.5) & ~Z['near'] & ~Z['ground']
+    lab, n = nd.label(m)
+    keep = np.zeros(n + 1, bool); keep[1:] = nd.sum(m, lab, np.arange(1, n + 1)) > 80
+    m = keep[lab]
     sh.fill(upm(m), mode='white')
-    lay(sh, m, np.clip(0.18 * HZ, 0, 1))
-    f = nd.gaussian_filter(m.astype(np.float32), 1.2)
-    prep.ink_contour(sh, f, min_len=14, keep=lambda Q: geom.normals(Q)[:, 1] < -0.1, min_run=3, tol=0.6,
-                     simplify_first=True, piece=12, pen='maru', pressure=0.25, to_page=P, seed=150)
+    # inside the bushes: the leaf clumps by value, each lighter clump with a leafy edge, so the bush has the
+    # reference's structure instead of one flat shape
+    Lf = nd.gaussian_filter(L, 1.2)
+    lv = np.select([Lf > 0.76, Lf > 0.64, Lf > 0.52], [0.0, 0.1, 0.2], 0.32)
+    lay(sh, m, lv)
+    rng = np.random.default_rng(151)
+    nature.scallops(sh, m, P, rng, step=(4, 8), bulge=0.4, pressure=0.3, seed=15500,
+                    keep=lambda Q: geom.normals(Q)[:, 1] < 0.35)
+    for j, th in enumerate((0.76, 0.64)):
+        c = smooth(m & (Lf > th), 0.8)
+        lab, n = nd.label(c)
+        keep = np.zeros(n + 1, bool); keep[1:] = nd.sum(c, lab, np.arange(1, n + 1)) > 25
+        nature.scallops(sh, keep[lab], P, rng, step=(3, 6), bulge=0.45, pressure=0.22, skip=0.25,
+                        seed=15600 + 100 * j, keep=lambda Q: geom.normals(Q)[:, 1] < 0.2)
+    # a few blades rising out of the lit bushes
+    nature.tufts(sh, nd.binary_erosion(m, iterations=3), lambda y: 0.0 * y + 0.35, P, rng, prob=(0.0003, 0.0),
+                 blades=(3, 1), length=(6.0, 6.0), seed=15800)
 
 
 def all_trunks(sh, which=None):
@@ -417,21 +444,19 @@ def roots(sh):
         root(sh, r['c'], r['w'], r['lit'], 500 + 10 * k)
 
 
-CRACKS = [[(1372, 915), (1380, 950), (1372, 990), (1378, 1030)], [(1440, 903), (1452, 940), (1470, 965)],
-          [(1380, 950), (1420, 968), (1462, 1000)]]
-ROCK_R = [(1335, 940), (1370, 912), (1420, 900), (1470, 905), (1500, 930), (1505, 990), (1490, 1040), (1440, 1085),
-          (1330, 1085), (1322, 1010)]
+# the right rock: a slab leaning back under the mossy bank, its face crossed by a band of sunlight broken by
+# leaf shadows; the bottom hidden by the plants (ref px)
+ROCK_R = [(1318, 1020), (1335, 975), (1352, 930), (1368, 905), (1420, 896), (1475, 900), (1505, 925), (1520, 965),
+          (1522, 1020), (1505, 1085), (1312, 1085)]
+ROCK_LIT = [(1350, 940), (1378, 916), (1430, 904), (1462, 906), (1462, 921), (1428, 940), (1408, 968), (1382, 982),
+            (1356, 990)]
 
 
 def rocks(sh):
     lab, n = nd.label(Z['rock'])
     cx = nd.center_of_mass(Z['rock'], lab, np.arange(1, n + 1))
     keep = np.zeros(n + 1, bool); keep[1:] = [c[1] < 350 for c in cx]
-    hand = np.zeros_like(Z['rock'])
-    im = Image.new('L', (RW, RH), 0)
-    C = geom.catmull(np.vstack([ROCK_R, ROCK_R[:1]]).astype(float), 8)
-    ImageDraw.Draw(im).polygon([tuple(q) for q in C], fill=1)
-    m = smooth(keep[lab], 2.0) | np.asarray(im, bool)
+    m = smooth(keep[lab], 2.0)
     pm_ = upm(m)
     sh.fill(pm_, mode='white')
     tone(sh, pm_, level=0.55, lpi=LPI)
@@ -439,8 +464,39 @@ def rocks(sh):
     sh.fill(upm(pale), mode='white')
     prep.ink_outline(sh, upm(pale), pen='maru', pressure=(0.2, 0.4), seed=610)
     prep.ink_outline(sh, pm_, pen='g_pen', pressure=(0.4, 0.8), seed=600)
-    for k, cr in enumerate(CRACKS):                              # a few cracks, the rock's planes
-        FR.line(sh, cr, pen='g_pen', pressure=0.35, taper=(0.3, 1.5), seed=620 + k)
+    right_rock(sh)
+
+
+MOSS_CAP = [(1325, 870), (1540, 870), (1540, 925), (1515, 912), (1495, 902), (1470, 898), (1440, 896),
+            (1410, 898), (1385, 902), (1365, 910), (1348, 930), (1333, 960)]
+
+
+def right_rock(sh):
+    rp = np.asarray(FR.poly(ROCK_R, smooth=6))
+    # the sunlit band, taken from the reference: warm and light on the rock's face
+    Lr = nd.gaussian_filter(L, 1.0)
+    band = (Lr > 0.5) & (R_ > B_) & (XX > 1335) & (XX < 1480) & (YY > 895) & (YY < 1010)
+    lit = upm(smooth(nd.binary_closing(band, iterations=1), 0.8)) & rp
+    sh.fill(rp, mode='white')
+    tone(sh, rp & ~lit, level=0.62, lpi=LPI)
+    tone(sh, rp & ~lit & (np.arange(W)[None, :] > FR.P(1440, 0)[0]), level=0.74, lpi=LPI)   # the side away from the sun
+    # the leaf shadows on the sunlit band, from the reference: dark stripes and spots
+    prep.ink_outline(sh, lit, pen='maru', pressure=(0.15, 0.3), seed=631, min_len=6)
+    # outline: only the slab's left edge stands clear; its top is under the moss, its bottom in the plants
+    f = nd.gaussian_filter(rp.astype(np.float32), 1.5)
+    prep.ink_contour(sh, f, min_len=20, min_run=6, tol=0.6, simplify_first=True, piece=30, pen='g_pen',
+                     pressure=0.55, keep=lambda Q: geom.normals(Q)[:, 0] < -0.4, seed=640)
+    # the mossy bank hangs over the rock's top: paper moss with a clumpy lower edge and its shadow on the rock
+    cap = nature.clump_edge(np.asarray(FR.poly(MOSS_CAP, smooth=4)), np.random.default_rng(650), step=(6, 11),
+                            radius=(6.0, 12.0), keep=lambda Q: Q[:, 1] > FR.P(0, 895)[1])
+    shade = nd.binary_dilation(cap, iterations=6) & ~cap & rp & ~lit
+    tone(sh, shade & ~cap, level=0.8, lpi=LPI, soft_mm=0.8)
+    sh.fill(cap, mode='white')
+    tone(sh, cap, level=0.12, lpi=LPI)
+    rng = np.random.default_rng(651)
+    nature.scallops(sh, cap, None, rng, step=(7, 12), bulge=0.4, pressure=0.35, seed=6600,
+                    keep=lambda Q: Q[:, 1] > FR.P(0, 890)[1])
+    nature.moss(sh, cap, None, rng, density=(0.0004, 0.002), size=(4.0, 7.0), seed=6700)
 
 
 # ------------------------------------------------------------------ ferns and plants (drawn)
@@ -506,7 +562,8 @@ def frond(sh, rachis, plen, lit=0.8, seed=0, angle=64, width=0.36, gap=1.25, sha
 # broadleaf plants: a stem with oval leaflets in pairs (ref px, tip -> base)
 PLANTS = [dict(r=[(1535, 975), (1540, 1010), (1546, 1050), (1550, 1088)], plen=70, seed=11),
           dict(r=[(1440, 990), (1442, 1030), (1446, 1088)], plen=58, seed=12),
-          dict(r=[(185, 808), (184, 850), (182, 900), (180, 945)], plen=42, seed=13)]
+          dict(r=[(185, 808), (184, 850), (182, 900), (180, 945)], plen=42, seed=13),
+          dict(r=[(612, 722), (604, 755), (596, 790), (592, 812)], plen=34, seed=14)]
 
 
 def ferns(sh):
