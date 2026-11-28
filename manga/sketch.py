@@ -67,7 +67,6 @@ JAW = [(0.69, 1.02, 0.02), (0.64, 1.16, 0.2), (0.5, 1.31, 0.4), (0.3, 1.43, 0.58
        (0.0, HEAD['chin'], 0.76)]
 RAMUS = (0.8, 0.8, -0.1)          # the back of the jaw rises from its corner to just under the ear
 EYE_SPAN, EYE_OUT, EYE_SET, EYE_LOW = 65.0, 22.0, 1.1, 0.8  # opening half-width on the ball (deg), outward aim, depth, lower lid
-NOSE_POINT = 0.06    # how far the nose tip stands past the far cheek in a three-quarter turn (head radii)
 CHEEKBONE = 0.05     # how far the far cheekbone swells past the limb in a turn (in head radii)
 CHEEK_ROUND = 1.75    # how fully the cheek's cross-section rounds its corner (2 = a quarter ellipse)
 FACE_CURVE = 0.9     # how fast the front of the face falls back toward the sides: z = profile - FACE_CURVE * x^2
@@ -353,17 +352,6 @@ def head(sh, c, r, turn=0.0, tilt=0.0, nod=0.0, pressure=0.35, draw=True, seed=N
         ys_c = contour[:, 1]
         k_cb = np.clip((abs(turn) - 0.3) / 0.3, 0, 1) * (1 - np.clip((abs(turn) - 0.85) / 0.1, 0, 1))
         ou = ou + CHEEKBONE * r * k_cb * np.exp(-((ys_c - 0.66) / 0.24) ** 2)
-        # the nose tip: in a three-quarter view manga lets it break the far cheek as a small wedge (long slope
-        # down from the bridge, a short turn under to the cheek), at the nose's height, NOSE_POINT past the
-        # cheek (the true tip stays just inside it at this turn; the convention draws it out)
-        if not near_profile and abs(turn) > 0.45:
-            tip = proj(np.array([[0.0, HEAD['nose'], PROFILE[1][5]]]))[0][0] - c
-            t_dn = tip @ down
-            t_ou = np.interp(t_dn, dn, ou) + NOSE_POINT * r
-            above = dn < t_dn
-            wedge = np.where(above, t_ou - (t_dn - dn) / 2.6, t_ou - (dn - t_dn) / 0.9)
-            k_n = np.clip((abs(turn) - 0.45) / 0.15, 0, 1)
-            ou = np.maximum(ou, ou + k_n * (wedge - ou))
         cheek = c + np.outer(dn, down) + np.outer(ou * s_out, right)
         # from about 30 degrees the tip of the nose breaks the cheek line on its own, a small point: let the
         # profile through there only (lips and chin stay hidden until near profile)
