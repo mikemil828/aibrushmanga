@@ -224,8 +224,8 @@ six-angle sheet) and grouped by stage. The example a point came from is in brack
   README). Its `review.py` has `--pin` and `--each`.
 - `examples/pencil_sketch/`: a girl's bust drawn without a reference: two pose thumbnails, the pencil
   construction, then ink over it. Shows the sketch layer and `manga.sketch` (see its README).
-- `examples/forest_path/`: a wide panel with no figure (trunks, light shafts, moss, roots, ferns); the
-  reference is not included (see its README).
+- `examples/forest_path/`: a wide panel with no figure, drawn from a reference image: trunks, light shafts,
+  moss, roots and ferns (see its README).
 - `examples/rice_field/`: a single landscape panel (paddies, village, mountains, a walker) drawn from a reference
   image. It shows line tone for water, dot tone for land, and hand-drawn seedlings and figure (see its README).
 

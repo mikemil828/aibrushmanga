@@ -9,7 +9,7 @@ python3 manga/examples/forest_path/panel.py page.jsonl  # the panel -> panel.png
 python3 -m manga.replay manga/examples/forest_path/page.jsonl --scale 2 --out panel_x2.png
 ```
 
-The reference image (`ref.png`, 1920 x 1080) is not in the repository; put your own copy next to the scripts.
+`ref.png` (1920 x 1080) was created by the fork owner and is all rights reserved, not under the AGPL; see `REF-LICENSE.txt`.
 
 The decisions are written at the top of `panel.py`. Drawn by hand rather than taken from colour: every trunk
 (`trunks.py`, rows of left and right edge read off `tools.gridcrop`), the ground line, the path, the light
