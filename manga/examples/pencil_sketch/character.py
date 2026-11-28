@@ -208,11 +208,11 @@ def draw_character(sh, c, R, turn=0.3, tilt=-5.0, nod=0.0, seed=1, pencil=True, 
                 near = q2 is not None and m_near[int(np.clip(q2[1], 0, H - 1)), int(np.clip(q2[0], 0, W - 1))]
                 inside = q2 is not None and m_in[int(np.clip(q2[1], 0, H - 1)), int(np.clip(q2[0], 0, W - 1))]
                 deep = q2 is not None and body_deep[int(np.clip(q2[1], 0, H - 1)), int(np.clip(q2[0], 0, W - 1))]
-                seen = p3 is not None and (faces(n3) or not deep)
+                seen = p3 is not None and (faces(n3) or (not deep and inset == 0))
                 if seen and (inside if inset else near):
                     run.append(tuple(q2))
                 else:
-                    if len(run) > 1:
+                    if len(run) > 1 and (inset == 0 or np.hypot(*np.subtract(run[-1], run[0])) > 0.3 * R):
                         sh.stroke(run, **kw)
                     run = []
     # the body's outline, collar included (where the cloth's thickness stands past the back it is the outline)
@@ -221,8 +221,8 @@ def draw_character(sh, c, R, turn=0.3, tilt=-5.0, nod=0.0, seed=1, pencil=True, 
         # eased (the row scan steps and the collar's corners leave small knots)
         q = np.array(sh_pts[s])
         if len(q) > 7:
-            k = np.ones(5) / 5
-            q[:, 0] = np.convolve(np.pad(q[:, 0], 2, mode='edge'), k, mode='valid')
+            k = np.ones(9) / 9
+            q[:, 0] = np.convolve(np.pad(q[:, 0], 4, mode='edge'), k, mode='valid')
         sh.stroke([tuple(p) for p in q], pen='saji', pressure=0.7, taper=(0.5, 0.0))
     # the bare V between the lapels: collarbones, and the modesty panel's edge across it
     for s in (-1, 1):
@@ -280,6 +280,8 @@ def draw_character(sh, c, R, turn=0.3, tilt=-5.0, nod=0.0, seed=1, pencil=True, 
             back3 += lock3(s)
     back = _hull(P(back3))
     back_m = poly_mask(back)
+    from scipy.ndimage import binary_erosion as _er0
+    back_in = _er0(back_m, iterations=max(int(0.06 * R), 1))   # strands taper out before the outline
     sh.fill(back_m, mode='white')
     tone(sh, back_m, level=0.24, lpi=60)
     # its outline, except beside the lower part of the near locks (they ink their own edge there; the bob's
@@ -319,7 +321,7 @@ def draw_character(sh, c, R, turn=0.3, tilt=-5.0, nod=0.0, seed=1, pencil=True, 
         runs, run = [], []
         for q, v in zip(pts3, vis):
             p2 = tuple(P(q))
-            if v and back_m[int(np.clip(p2[1], 0, H - 1)), int(np.clip(p2[0], 0, W - 1))]:
+            if v and back_in[int(np.clip(p2[1], 0, H - 1)), int(np.clip(p2[0], 0, W - 1))]:
                 run.append(p2)
             else:
                 runs.append(run)
@@ -550,9 +552,11 @@ def draw_character(sh, c, R, turn=0.3, tilt=-5.0, nod=0.0, seed=1, pencil=True, 
     part2 = tuple(P(part3))
     tips2, valleys2 = P(tips3), P(valleys3)
     head_m = back_m | face_m
+    from scipy.ndimage import binary_erosion as _er
+    head_in = _er(head_m, iterations=int(0.1 * R))     # a clump whose tip sits on the outline is cut off there
     for k, t in enumerate(tips2):
         ti = (int(np.clip(t[1], 0, H - 1)), int(np.clip(t[0], 0, W - 1)))
-        if not keep[k] or not head_m[ti]:
+        if not keep[k] or not head_in[ti]:
             continue
         sweep = -0.05 if CLUMPS[k][0] < PART[0] else 0.05
         for v in ([valleys2[k - 1]] if k > 0 else []) + ([valleys2[k]] if k < len(valleys2) else []):
@@ -574,7 +578,12 @@ def draw_character(sh, c, R, turn=0.3, tilt=-5.0, nod=0.0, seed=1, pencil=True, 
     for a in (168, 186, 204, 334, 352, 370):
         end = ellipse_pts(hc, hr * 0.9, hr * 0.92, a, a, 1)[0]
         mid = ellipse_pts(hc, hr * 0.55, hr * 0.6, (a + 270) / 2, (a + 270) / 2, 1)[0]
-        sh.stroke([_lerp(part2, mid, 0.3), _lerp(mid, end, 0.3), end], pen='maru', pressure=0.42, taper=(3.0, 3.0))
+        # (kept off the outline: where the head turns, a strand would run into the edge and stop dead there)
+        a0, a1, a2 = np.array(_lerp(part2, mid, 0.3)), np.array(_lerp(mid, end, 0.3)), np.array(end)
+        pts = [tuple((1 - t) ** 2 * a0 + 2 * t * (1 - t) * a1 + t * t * a2) for t in np.linspace(0, 1, 14)]
+        pts = [p for p in pts if head_in[int(np.clip(p[1], 0, H - 1)), int(np.clip(p[0], 0, W - 1))]]
+        if len(pts) > 3:
+            sh.stroke(pts, pen='maru', pressure=0.42, taper=(3.0, 3.0))
 
     # ---------------------------------------------------------------- cast shadows (light from upper left)
     skin = face_m & ~hair_front
