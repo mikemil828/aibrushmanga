@@ -222,3 +222,26 @@ def halo(sheet, figure, width_px=None, width_mm=1.2):
     if ring.any():
         sheet.fill(ring, mode='white')
     return ring
+
+
+def ink_visible(sheet, pts, visible, margin=0, min_len=None, step=3.0, **stroke_kw):
+    """Ink a line only where it lies on `visible`, one stroke per run (see geom.visible_runs).
+
+    margin > 0 shrinks the mask first, so a strand tapers out just inside a shape's outline instead of running
+    into it and stopping dead; margin < 0 grows it, a tolerance band for an edge that should follow a shape's
+    border without flickering on and off where it crosses another outline. min_len (px, default 1 mm) drops
+    stubs. Returns the runs drawn.
+    """
+    from scipy import ndimage as nd
+    from .geom import visible_runs
+    m = np.asarray(visible, bool)
+    if margin > 0:
+        m = nd.binary_erosion(m, iterations=int(margin))
+    elif margin < 0:
+        m = nd.binary_dilation(m, iterations=int(-margin))
+    if min_len is None:
+        min_len = sheet.ppm0
+    runs = visible_runs(pts, m, step=step, min_len=min_len)
+    for r in runs:
+        sheet.stroke(r, **stroke_kw)
+    return runs

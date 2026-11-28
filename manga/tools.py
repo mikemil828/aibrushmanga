@@ -7,6 +7,7 @@
     before_after('old.png', 'panel.png', boxes, out='ba.png')                        # what the client sees
     strip('panel.png', eye_boxes, cols=4)                                            # one part of every figure
     probe(P, 'ref.png', [(400, y) for y in range(360, 460, 3)])                      # can colour separate it?
+    with owners(sh, [(1555, 640)]) as log: draw(sh)                                  # who drew this pixel?
 """
 import numpy as np
 from scipy import ndimage as nd
@@ -301,3 +302,89 @@ def run_until(script, marker, **env):
     finally:
         os.chdir(cwd); sys.path.remove(here); sys.argv = argv
     return ns
+
+
+class owners:
+    """Which calls drew at the given page points: `with owners(sh, [(x, y)], r=10) as log: draw(sh)`.
+
+    Records every stroke, fill and tone (any direct composite) that touches a disc of radius r round a point,
+    with its kind, pen or mode, and the file:line in the drawing script that made it. When a client names a part
+    ("the ears are in odd places"), ask this first: the mark may belong to something else entirely (that one
+    was the hair's hem). `print(log)` or `log.report()` lists them.
+    """
+
+    def __init__(self, sheet, pts, r=10):
+        self.sh, self.pts, self.r = sheet, [tuple(map(float, p)) for p in pts], float(r)
+        self.hits = []
+        self._depth = 0
+
+    def _where(self):
+        import os
+        import traceback
+        pkg = os.path.dirname(os.path.abspath(__file__))
+        for fr in reversed(traceback.extract_stack()[:-2]):
+            if os.path.dirname(os.path.abspath(fr.filename)) != pkg:      # the first frame outside the engine
+                return f'{fr.filename.rsplit("/", 1)[-1]}:{fr.lineno}'
+        return '?'
+
+    def _near_line(self, P):
+        from .geom import resample, arclen
+        P = np.atleast_2d(np.asarray(P, float))[:, :2]
+        if len(P) > 1 and arclen(P)[-1] > 2:
+            P = resample(P, 2.0)[0]                 # the whole line, not only its vertices
+        for k, (x, y) in enumerate(self.pts):
+            if len(P) and np.min(np.hypot(P[:, 0] - x, P[:, 1] - y)) <= self.r:
+                return k
+        return None
+
+    def _near_mask(self, m, x0=0, y0=0, scale=1.0):
+        m = np.asarray(m)
+        for k, (x, y) in enumerate(self.pts):
+            cx, cy, rr = (x * scale - x0), (y * scale - y0), max(int(self.r * scale), 1)
+            ys, xs = slice(max(int(cy) - rr, 0), max(int(cy) + rr + 1, 0)), slice(max(int(cx) - rr, 0), max(int(cx) + rr + 1, 0))
+            if m.ndim == 2 and m[ys, xs].size and (m[ys, xs] > 0).any():
+                return k
+        return None
+
+    def __enter__(self):
+        sh = self.sh
+        self._orig = (sh.stroke, sh.fill, sh._put)
+
+        def stroke(points, *a, **kw):
+            k = self._near_line(points)
+            if k is not None and self._depth == 0:
+                self.hits.append((k, 'stroke', kw.get('pen', 'g_pen'), self._where()))
+            self._depth += 1
+            try:
+                return self._orig[0](points, *a, **kw)
+            finally:
+                self._depth -= 1
+
+        def fill(mask, *a, **kw):
+            k = self._near_mask(sh.mask(mask), scale=sh.k) if self._depth == 0 else None
+            if k is not None:
+                self.hits.append((k, 'fill', kw.get('mode', 'ink'), self._where()))
+            self._depth += 1
+            try:
+                return self._orig[1](mask, *a, **kw)
+            finally:
+                self._depth -= 1
+
+        def put(cov, x0, y0, mode, *a, **kw):
+            if self._depth == 0:
+                k = self._near_mask(cov, x0, y0, scale=sh.k)
+                if k is not None:
+                    self.hits.append((k, 'tone/apply', mode, self._where()))
+            return self._orig[2](cov, x0, y0, mode, *a, **kw)
+
+        sh.stroke, sh.fill, sh._put = stroke, fill, put
+        return self
+
+    def __exit__(self, *exc):
+        self.sh.stroke, self.sh.fill, self.sh._put = self._orig
+        return False
+
+    def report(self):
+        return '\n'.join(f'pt {k} {self.pts[k]}: {kind} {what} at {where}' for k, kind, what, where in self.hits)
+
+    __str__ = report

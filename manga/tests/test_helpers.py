@@ -423,3 +423,43 @@ def test_head_side_planes_and_profile():
     down = sketch.head(sh, (300, 250), 100, nod=0.6, draw=False)['lines']['eye']
     mid, ends = down[len(down) // 2][1], (down[0][1] + down[-1][1]) / 2
     assert mid > ends
+
+
+def test_visible_runs_split_drop_stubs_and_never_bridge():
+    from manga import geom
+    vis = np.zeros((100, 200), bool)
+    vis[:, 10:80] = True          # long run
+    vis[:, 100:104] = True        # a stub
+    vis[:, 130:190] = True        # second run, across a gap from the first
+    runs = geom.visible_runs([(0, 50), (199, 50)], vis, step=2, min_len=10)
+    assert len(runs) == 2
+    for r in runs:
+        xs = [p[0] for p in r]
+        assert all(vis[50, int(round(x))] for x in xs)
+    assert max(p[0] for p in runs[0]) < 100 and min(p[0] for p in runs[1]) > 120
+
+
+def test_ink_visible_margin_keeps_ink_inside_the_shape():
+    from manga import effects
+    sh = Sheet(200, 120, px_per_mm=8.0)
+    m = np.zeros((120, 200), bool); m[20:100, 40:160] = True
+    effects.ink_visible(sh, [(0, 60), (199, 60)], m, margin=12, pen='maru', pressure=0.6)
+    ink = sh.image(bw=True)
+    a = np.asarray(ink.convert('L')) < 128
+    cols = np.nonzero(a.any(axis=0))[0]
+    assert cols.min() >= 50 and cols.max() <= 150
+
+
+def test_owners_names_the_call_that_drew_a_point():
+    from manga import tone
+    sh = Sheet(200, 120, px_per_mm=8.0)
+    m = np.zeros((120, 200), bool); m[10:50, 10:60] = True
+    with tools.owners(sh, [(100, 80), (30, 30)], r=4) as log:
+        sh.stroke([(80, 80), (120, 80)], pen='g_pen')
+        sh.stroke([(150, 10), (190, 10)], pen='maru')     # far from both points
+        tone(sh, m, level=0.3)
+    kinds = [(k, kind) for k, kind, _, _ in log.hits]
+    assert (0, 'stroke') in kinds and (1, 'tone/apply') in kinds
+    assert len(log.hits) == 2
+    assert all('test_helpers.py' in where for *_, where in log.hits)
+    assert sh.stroke.__func__ is Sheet.stroke            # restored on exit

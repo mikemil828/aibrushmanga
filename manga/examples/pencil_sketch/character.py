@@ -12,7 +12,8 @@ body broad and plain. Use: draw_character(sh, (cx, cy), R, turn=.., tilt=.., nod
 import numpy as np
 from PIL import Image, ImageDraw
 
-from manga import tone, face
+from manga import tone, face, effects
+from scipy.ndimage import binary_dilation, binary_erosion
 from manga import sketch as sk
 
 # bangs: (across, how far the tip falls below the brow line, in head units); notches rise toward the parting
@@ -291,17 +292,7 @@ def draw_character(sh, c, R, turn=0.3, tilt=-5.0, nod=0.0, seed=1, pencil=True, 
     for s in front_locks:
         near_l |= poly_mask(_hull(P(lock3(s)))) & (np.arange(H)[:, None] > P([s * 0.9, 0.6, 0.2])[1])
     near_l = binary_dilation(near_l, iterations=4)
-    BB = back + back[:1]
-    run = []
-    for q in BB:
-        if near_l[int(np.clip(q[1], 0, H - 1)), int(np.clip(q[0], 0, W - 1))]:
-            if len(run) > 1:
-                sh.stroke(run, pen='g_pen', pressure=0.8, taper=(0, 0))
-            run = []
-        else:
-            run.append(q)
-    if len(run) > 1:
-        sh.stroke(run, pen='g_pen', pressure=0.8, taper=(0, 0))
+    effects.ink_visible(sh, back + back[:1], ~near_l, min_len=2, pen='g_pen', pressure=0.8, taper=(0, 0))
     # strands: meridians of the hair from near the crown down to the hem, kept where the surface faces us
     # (the face and front hair are laid over the rest); their lengths vary so they read as clumps, not combing
     rng = np.random.default_rng(seed + 17)
@@ -497,21 +488,10 @@ def draw_character(sh, c, R, turn=0.3, tilt=-5.0, nod=0.0, seed=1, pencil=True, 
         LL = L + L[:1]
         # walk each edge and ink only the runs that bound the drawn lock (not the part clipped away above the
         # hair's outline) and don't sit inside the hair behind
+        ok = (binary_dilation(m, iterations=3) & ~binary_erosion(inner, iterations=6) &
+              (np.arange(H)[:, None] > brow_y))
         for a, b in zip(LL, LL[1:]):
-            n = max(int(np.hypot(b[0] - a[0], b[1] - a[1]) / 3), 2)
-            run = []
-            for t in np.linspace(0, 1, n + 1):
-                x, y = a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t
-                xi, yi = int(np.clip(x, 0, W - 1)), int(np.clip(y, 0, H - 1))
-                near_m = m[max(yi - 3, 0):yi + 4, max(xi - 3, 0):xi + 4].any()
-                win = inner[max(yi - 6, 0):yi + 7, max(xi - 6, 0):xi + 7]
-                ok = near_m and not win.all() and y > brow_y
-                if ok:
-                    run.append((x, y))
-                if (not ok or t == 1) and len(run) > 1 and np.hypot(*np.subtract(run[-1], run[0])) > 0.06 * R:
-                    sh.stroke(run, pen='g_pen', pressure=0.6, taper=(0, 0))
-                if not ok:
-                    run = []
+            effects.ink_visible(sh, [a, b], ok, min_len=0.06 * R, pen='g_pen', pressure=0.6, taper=(0, 0))
         # two strands down the lock
         strands = [(P([s * 0.78, -0.1, 0.3]), P([s * 0.82, 1.15, 0.12])),
                    (P([s * 0.98, 0.0, 0.15]), P([s * 0.95, 1.1, -0.1])),
@@ -581,9 +561,7 @@ def draw_character(sh, c, R, turn=0.3, tilt=-5.0, nod=0.0, seed=1, pencil=True, 
         # (kept off the outline: where the head turns, a strand would run into the edge and stop dead there)
         a0, a1, a2 = np.array(_lerp(part2, mid, 0.3)), np.array(_lerp(mid, end, 0.3)), np.array(end)
         pts = [tuple((1 - t) ** 2 * a0 + 2 * t * (1 - t) * a1 + t * t * a2) for t in np.linspace(0, 1, 14)]
-        pts = [p for p in pts if head_in[int(np.clip(p[1], 0, H - 1)), int(np.clip(p[0], 0, W - 1))]]
-        if len(pts) > 3:
-            sh.stroke(pts, pen='maru', pressure=0.42, taper=(3.0, 3.0))
+        effects.ink_visible(sh, pts, head_in, min_len=0.15 * R, pen='maru', pressure=0.42, taper=(3.0, 3.0))
 
     # ---------------------------------------------------------------- cast shadows (light from upper left)
     skin = face_m & ~hair_front
