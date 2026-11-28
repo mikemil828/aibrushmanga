@@ -1,0 +1,443 @@
+"""A single wide manga panel drawn from the forest-path reference (ref.png, 1920 x 1080). No figure: a test of how
+the engine handles a purely environmental scene.
+
+Decided before drawing:
+  * One wide panel on a landscape sheet, 8 px/mm, 10 mm margins: the reference maps in at x1.433.
+  * Primary: the path and the bright gap it leads into (the eye goes there), framed by the two big trunks on
+    either side of it (T3 left, D right) and the ferns in the bottom corners. Secondary: the other near trunks
+    and the moss banks with their roots. Background: the canopy, the mid and far trunks, the undergrowth: broader,
+    lighter and with fewer lines the further back they are.
+  * Depth by value, the way an inker does a forest: near trunks solid black with the sunlit bark scraped white and
+    a heavy G-pen outline, heavier on the side away from the light (upper left); mid trunks a dark dot tone with a
+    thin maru outline; far trunks and canopy tone only, no lines, fading to paper toward the bright gap at the
+    end of the path.
+  * Canopy: dot tone in a few flat steps; the sunlit leaf clusters left as paper with a broken maru edge along
+    their tops, so the canopy reads as leaves without drawing each one. Sky gaps paper.
+  * Light shafts placed by hand (colour can't find them: tried), coming from the upper left: tone and black
+    scraped away in soft diagonal bands, white dots over the black trunks where a shaft crosses them.
+  * Ground: moss as sand (noise) tone, light where sunlit, darker in shade; the dark foreground black. Grass
+    blades drawn along the sunlit bank tops. Roots: paper with a lit top edge and a G-pen underside line.
+  * Path: paper, with the dappled shadow as one dot tone step and a few pebble marks; thin maru edges.
+  * Ferns drawn, not traced: each frond a curved rachis with pinnae fanned toward the tip, lit fronds paper with a
+    thin outline and a midrib, shaded ones in tone. A few broadleaf plants the same way with oval leaves.
+  * Butterflies: small paper shapes, a thin outline where the ground behind is light, a few sparkle dots.
+"""
+import os, sys, time
+os.chdir(os.path.dirname(os.path.abspath(__file__)))
+import numpy as np
+from PIL import Image, ImageDraw
+from scipy import ndimage as nd
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..'))
+from manga import Sheet, Frame, tone, hatch, effects, prep, geom, nature
+import trunks
+
+W, H, PPM = 2912, 1708, 8.0
+OX, OY = 80, 80
+RW, RH = 1920, 1080
+S = 2752 / RW
+LPI = 60
+PANEL = [(OX, OY), (OX + 2752, OY), (OX + 2752, OY + 1548), (OX, OY + 1548)]
+
+ref = np.asarray(Image.open('ref.png').convert('RGB'), np.float32) / 255
+L = ref.mean(2)
+Ls = nd.gaussian_filter(L, 1.0)
+R_, G_, B_ = ref[..., 0], ref[..., 1], ref[..., 2]
+Z = dict(np.load('zones.npz'))
+YY, XX = np.mgrid[:RH, :RW]
+VP = (955, 800)                                     # where the path disappears: the brightest, emptiest place
+
+FR = Frame((W, H), (RW, RH), (OX, OY), S, lpi=LPI)
+up, upm, P, lay = FR.up, FR.upm, FR.P, FR.lay
+
+
+def rpoly(pts):
+    """Reference-px polygon -> page polygon (for fill/tone, which take point lists)."""
+    return [P(x, y) for x, y in pts]
+
+
+def haze():
+    """0 at the bright gap, 1 far from it: the further from the gap, the more tone a thing may carry."""
+    d = np.hypot((XX - VP[0]) / 1.0, (YY - VP[1]) / 0.55)
+    return np.clip((d - 60) / 560, 0, 1) ** 0.8
+
+
+HZ = haze()
+
+
+# ------------------------------------------------------------------ background: canopy, far trunks, undergrowth
+def background(sh):
+    back = Z['back']
+    Lb = nd.gaussian_filter(L, 2.0)
+    # flat steps by value, then thinned toward the gap
+    lv = np.select([Lb > 0.62, Lb > 0.45, Lb > 0.30], [0.14, 0.24, 0.36], 0.5)
+    lv = lv * HZ ** 1.3
+    lv = np.where(lv < 0.05, 0.0, lv)
+    # far trunks: vertical structure darker than what's around it, one step darker, kept upright
+    Lv = nd.gaussian_filter(L, (14, 1.5))
+    far = back & (Lv < nd.gaussian_filter(L, 12) - 0.06) & (YY > 250) & (YY < 820)
+    far = nd.binary_opening(far, structure=np.ones((9, 1)))
+    lv = np.where(far, np.clip(lv + 0.14, 0.18, 0.6) * (0.45 + 0.55 * HZ), lv)
+    lay(sh, back, lv)
+    # sunlit leaf clusters in the canopy and the undergrowth: paper, with a broken edge along their tops
+    lit = back & (Lb > 0.62) & (G_ > B_)
+    f = nd.gaussian_filter(lit.astype(np.float32), 1.2)
+    prep.ink_contour(sh, f, min_len=14, keep=lambda Q: (geom.normals(Q)[:, 1] < -0.2), min_run=3, tol=0.6,
+                     simplify_first=True, piece=14, pen='maru', pressure=0.22, to_page=P, seed=100)
+    return far
+
+
+# ------------------------------------------------------------------ trunks
+def trunk(sh, name, t):
+    m = Z['label'] == list(trunks.TRUNKS).index(name) + 1
+    pm_ = upm(m)
+    rng = np.random.default_rng(len(name) * 7 + ord(name[-1]))
+    if t['depth'] == 'near':
+        # the shadow side as one clean shape (heavy blur), the bark flecks from the reference, kept small
+        Lsh = nd.gaussian_filter(L, 3.0)
+        shadow = m & (Lsh < 0.37)
+        shadow = nd.gaussian_filter(shadow.astype(np.float32), 2.0) > 0.5
+        Lf = nd.gaussian_filter(L, 1.0)
+        fl_w = shadow & (Lf > 0.52)                          # lit flecks inside the shadow -> scraped white
+        fl_w = nd.binary_opening(fl_w, iterations=1)
+        fl_b = m & ~shadow & (Lf < 0.40)                     # dark flecks on the lit side -> black
+        fl_b = nd.binary_opening(fl_b, iterations=1)
+        lit = m & ~shadow
+        sh.fill(pm_, mode='white')
+        tone(sh, upm(lit), level=0.12, lpi=LPI)               # sunlit bark: a breath of tone, not bare paper
+        sh.fill(upm(shadow))
+        sh.fill(upm(fl_w), mode='white')
+        sh.fill(upm(fl_b))
+        bark_lines(sh, t, upm(lit), rng)
+        prep.ink_outline(sh, pm_, pen='g_pen', pressure=(0.45, 0.95), seed=200 + len(name))
+    else:
+        fade = 0.55 + 0.45 * float(HZ[m].mean())
+        Lsh = nd.gaussian_filter(L, 2.5)
+        shadow = m & (Lsh < 0.42)
+        shadow = nd.gaussian_filter(shadow.astype(np.float32), 1.5) > 0.5
+        sh.fill(pm_, mode='white')
+        tone(sh, pm_, level=0.22 * fade, lpi=LPI)
+        tone(sh, upm(shadow), level=0.62 * fade, lpi=LPI)
+        prep.ink_outline(sh, pm_, pen='maru', pressure=(0.25, 0.55), seed=300 + len(name))
+
+
+def bark_lines(sh, t, visible, rng):
+    """Bark: long broken lines down the lit side, following the trunk (between its edges), a few short ones."""
+    rows = np.array(t['rows'], float)
+    keep = rows[:, 0] < rows[-1, 0] - 60 if len(rows) > 4 else np.ones(len(rows), bool)
+    rows = rows[keep] if keep.sum() >= 3 else rows
+    for k in range(16):
+        u = rng.uniform(0.04, 0.55)
+        y0 = rng.uniform(rows[0, 0], rows[-1, 0] - 80)
+        ln = rng.uniform(60, 180)
+        ys = np.linspace(y0, y0 + ln, 6)
+        xl = np.interp(ys, rows[:, 0], rows[:, 1]); xr = np.interp(ys, rows[:, 0], rows[:, 2])
+        xs = xl + (xr - xl) * (u + rng.normal(0, 0.008, len(ys)))
+        pts = FR.pts(np.c_[xs, ys])
+        effects.ink_visible(sh, pts, visible, margin=2, pen='maru', pressure=rng.uniform(0.3, 0.55),
+                            taper=(0.6, 1.0), seed=int(rng.integers(1e6)))
+
+
+def undergrowth(sh):
+    """A band of low undergrowth behind the path, with a lumpy top: the mid trunks' feet stand in it."""
+    import prep as zp
+    C = geom.catmull(np.array(zp.GROUND, float), 10)
+    gl = np.interp(np.arange(RW), C[:, 0], C[:, 1])
+    rng = np.random.default_rng(71)
+    xs = np.arange(RW)
+    lump = 22 + 14 * np.sin(xs / 23.0 + 1.3) + 9 * np.sin(xs / 9.0) + nd.gaussian_filter1d(rng.normal(0, 9, RW), 3)
+    top = gl - np.clip(lump, 6, 60)
+    band = (YY > top[None, :]) & (XX > 560) & (XX < 1380) & ~Z['ground'] & ~Z['near']
+    sh.fill(upm(band), mode='white')
+    lay(sh, band, np.clip(0.22 * HZ, 0, 1))
+    pts = np.c_[xs[560:1380:2], top[560:1380:2]]
+    for k in range(0, len(pts) - 8, 7):
+        FR.line(sh, pts[k:k + 9], pen='maru', pressure=0.28, taper=(0.4, 0.4), seed=170 + k)
+
+
+def bushes(sh):
+    """The sunlit undergrowth in front of the mid trunks' feet, so they stand in it instead of on a ruled line."""
+    Lb = nd.gaussian_filter(L, 2.0)
+    m = (YY > 560) & ~Z['ground'] & ~Z['near'] & (G_ > R_ + 0.03) & (Lb > 0.40)
+    m = smooth(m, 2.5) & ~Z['near'] & ~Z['ground']
+    sh.fill(upm(m), mode='white')
+    lay(sh, m, np.clip(0.18 * HZ, 0, 1))
+    f = nd.gaussian_filter(m.astype(np.float32), 1.2)
+    prep.ink_contour(sh, f, min_len=14, keep=lambda Q: geom.normals(Q)[:, 1] < -0.1, min_run=3, tol=0.6,
+                     simplify_first=True, piece=12, pen='maru', pressure=0.25, to_page=P, seed=150)
+
+
+def all_trunks(sh, which=None):
+    for name, t in trunks.TRUNKS.items():
+        if t['depth'] == 'mid' and (which is None or name in which):
+            trunk(sh, name, t)
+    bushes(sh)
+    undergrowth(sh)
+    for name, t in trunks.TRUNKS.items():
+        if t['depth'] == 'near' and (which is None or name in which):
+            trunk(sh, name, t)
+
+
+# ------------------------------------------------------------------ light shafts (hand placed, ref px)
+# (start, end, width at start, width at end, strength)
+SHAFTS = [((300, 60), (590, 450), 26, 46, 0.85), ((365, 30), (720, 520), 16, 34, 0.6),
+          ((215, 170), (520, 610), 36, 70, 0.75), ((640, 110), (950, 480), 22, 42, 0.6),
+          ((700, 260), (1010, 640), 14, 30, 0.45), ((1120, 250), (1390, 540), 18, 34, 0.45)]
+
+
+def shaft_field():
+    out = np.zeros((RH, RW), np.float32)
+    for (a, b, w0, w1, s) in SHAFTS:
+        a, b = np.array(a, float), np.array(b, float)
+        d = b - a; ln = np.hypot(*d); u = d / ln
+        t = ((XX - a[0]) * u[0] + (YY - a[1]) * u[1]) / ln
+        dist = np.abs((XX - a[0]) * -u[1] + (YY - a[1]) * u[0])
+        w = w0 + (w1 - w0) * np.clip(t, 0, 1)
+        along = np.clip((t + 0.3) * 2.5, 0, 1) * np.clip((1.2 - t) * 1.4, 0, 1)
+        out = np.maximum(out, s * along * np.clip(1 - dist / w, 0, 1) ** 0.7)
+    return out
+
+
+def shafts(sh):
+    f = shaft_field()
+    f = np.where(Z['ground'] & (YY > 820), 0, f)
+    m = f > 0.05
+    near = Z['near']
+    # over the canopy and far trunks: scrape the tone away, softly
+    tone(sh, upm(m & ~near), level=up(np.where(near, 0, f)), lpi=LPI, mode='white')
+    # over the black trunks: white dots (a reversed screen)
+    tone(sh, upm((f > 0.2) & near), level=up(np.where(near, np.clip(f - 0.15, 0, 1) * 0.5, 0)), lpi=LPI, mode='white')
+
+
+# ------------------------------------------------------------------ ground
+def smooth(m, sigma):
+    return nd.gaussian_filter(np.asarray(m, np.float32), sigma) > 0.5
+
+
+def ground(sh):
+    g = Z['ground'] & ~Z['path']
+    sh.fill(upm(Z['ground']), mode='white')
+    Lg = nd.gaussian_filter(L, 4.0)
+    lit = smooth(g & (Lg > 0.40) & (G_ > R_ - 0.02), 6) & g
+    dark = smooth(g & (Lg < 0.19), 5) & g & ~lit
+    dark |= g & ~lit & smooth((YY > 900) & ((XX < 600) | (XX > 1400)), 14)      # the foreground corners: black, no camouflage
+    shade = g & ~lit & ~dark
+    tone(sh, upm(lit), level=0.10, lpi=LPI)
+    tone(sh, upm(shade), level=0.45, lpi=LPI)
+    sh.fill(upm(dark))
+    # the edge where sunlit moss turns into shade: a soft, broken maru line
+    prep.ink_contour(sh, nd.gaussian_filter(lit.astype(np.float32), 1.5), min_len=20, min_run=6, tol=0.8,
+                     simplify_first=True, piece=18, pen='maru', pressure=0.3, to_page=P, seed=410,
+                     keep=lambda Q: Q[:, 1] > 0)
+    rng = np.random.default_rng(33)
+    depth = lambda y: (y - 760) / 320
+    # grass: blades along the ground line where it's lit, and tufts on the sunlit moss, bigger toward the front
+    top = lit & ~nd.binary_erosion(Z['ground'], iterations=3)
+    k = nature.edge_grass(sh, top | (lit & nd.binary_dilation(Z['path'], iterations=3) & ~Z['path']), depth, P,
+                          rng, every=(9.0, 4.0), length=(5.0, 14.0), seed=20000)
+    k += nature.tufts(sh, nd.binary_erosion(lit, iterations=4), depth, P, rng, prob=(0.0004, 0.0006),
+                      blades=(3, 2), length=(4.0, 10.0), seed=20000 + k)
+    # moss: short ticks in small clusters across the lit moss (not everywhere: the light comes in patches)
+    ys, xs = np.nonzero(nd.binary_erosion(lit, iterations=3))
+    pick = rng.random(len(xs)) < 0.0012
+    n = 0
+    for x, y in zip(xs[pick], ys[pick]):
+        for _ in range(rng.integers(3, 7)):
+            px_, py_ = x + rng.normal(0, 4), y + rng.normal(0, 2)
+            a_ = rng.normal(0, 0.5)
+            ln = rng.uniform(1.5, 3.0)
+            sh.stroke([P(px_, py_), P(px_ + np.sin(a_) * ln, py_ - np.cos(a_) * ln)], pen='maru', pressure=0.22,
+                      taper=(0.2, 0.6), seed=30000 + n)
+            n += 1
+    return k + n
+
+
+def path(sh):
+    p = Z['path']
+    Lp = nd.gaussian_filter(L, 1.5)
+    sh.fill(upm(p), mode='white')
+    shadow = smooth(p & (Lp < 0.45), 1.2) & p
+    lay(sh, shadow, np.where(YY > 960, 0.45, 0.3))
+    prep.ink_outline(sh, upm(p), pen='maru', pressure=(0.2, 0.45), seed=400)
+    # a few pebbles in the sunlit patches, smaller and fewer further away
+    rng = np.random.default_rng(44)
+    ys, xs = np.nonzero(p & ~shadow & (YY > 880))
+    for i in rng.choice(len(xs), size=40, replace=False):
+        x, y = xs[i], ys[i]
+        r = 1.2 + 2.5 * (y - 880) / 200
+        sh.stroke([P(x - r, y), P(x, y + r * 0.4), P(x + r, y)], pen='maru', pressure=0.3, taper=(0.3, 0.3),
+                  seed=4400 + int(i) % 1000)
+
+
+# ------------------------------------------------------------------ roots (hand placed, ref px)
+# centre line (ref px), half width at the start and the end, lit (paper) or in shade (tone)
+ROOTS = [
+    dict(c=[(1440, 818), (1400, 840), (1367, 870), (1333, 887), (1300, 893), (1267, 898), (1240, 905), (1213, 917),
+            (1187, 937), (1167, 947), (1133, 963), (1100, 973), (1067, 987), (1035, 995)], w=(11, 5), lit=True),
+    dict(c=[(1333, 890), (1328, 912), (1320, 947), (1313, 973), (1300, 1000), (1285, 1030)], w=(9, 5), lit=True),
+    dict(c=[(1300, 995), (1267, 1000), (1240, 1008), (1213, 1013), (1187, 1023), (1160, 1037), (1120, 1060),
+            (1090, 1080)], w=(8, 5), lit=True),
+    dict(c=[(470, 800), (520, 850), (560, 887), (580, 900), (610, 920), (643, 933), (670, 947), (700, 973),
+            (727, 993), (747, 1020), (767, 1047), (787, 1075)], w=(15, 7), lit=False),
+    dict(c=[(687, 913), (710, 927), (737, 940), (760, 957), (787, 973), (813, 993), (840, 1007), (867, 1020),
+            (895, 1028)], w=(9, 4), lit=False),
+    dict(c=[(600, 933), (640, 967), (653, 1013), (660, 1060), (662, 1085)], w=(10, 6), lit=False),
+    dict(c=[(740, 1027), (775, 1045), (813, 1060), (860, 1082)], w=(8, 5), lit=False),
+]
+
+
+def root(sh, c, w, lit, seed):
+    C = geom.catmull(np.array(c, float), 8)
+    nr = geom.normals(C)
+    t = np.linspace(0, 1, len(C))
+    hw = (w[0] + (w[1] - w[0]) * t)[:, None]
+    up_ = C + nr * hw; dn = C - nr * hw
+    if nr[:, 1].mean() > 0:                      # make `up_` the upper edge
+        up_, dn = dn, up_
+    poly = np.vstack([up_, dn[::-1]])
+    pp = rpoly(poly)
+    sh.fill(pp, mode='white')
+    lower = np.vstack([C, dn[::-1]])
+    tone(sh, rpoly(lower), level=0.30 if lit else 0.55, lpi=LPI)
+    if not lit:
+        tone(sh, rpoly(np.vstack([up_, C[::-1]])), level=0.25, lpi=LPI)
+    FR.line(sh, dn, pen='g_pen', pressure=0.55, taper=(0.4, 1.0), seed=seed)
+    FR.line(sh, up_, pen='maru', pressure=0.35 if lit else 0.3, taper=(0.4, 1.0), seed=seed + 1)
+
+
+def roots(sh):
+    for k, r in enumerate(ROOTS):
+        root(sh, r['c'], r['w'], r['lit'], 500 + 10 * k)
+
+
+def rocks(sh):
+    lab, n = nd.label(Z['rock'])
+    cx = nd.center_of_mass(Z['rock'], lab, np.arange(1, n + 1))
+    keep = np.zeros(n + 1, bool); keep[1:] = [c[1] < 350 or c[1] > 1300 for c in cx]
+    m = smooth(keep[lab], 2.0)
+    pm_ = upm(m)
+    sh.fill(pm_, mode='white')
+    tone(sh, pm_, level=0.55, lpi=LPI)
+    pale = smooth(m & (nd.gaussian_filter(L, 1.5) > 0.55), 1.5)
+    sh.fill(upm(pale), mode='white')
+    prep.ink_outline(sh, upm(pale), pen='maru', pressure=(0.2, 0.4), seed=610)
+    prep.ink_outline(sh, pm_, pen='g_pen', pressure=(0.4, 0.8), seed=600)
+
+
+# ------------------------------------------------------------------ ferns and plants (drawn)
+# rachis points tip -> base (ref px), longest pinna (ref px), lit share
+FERNS = [
+    dict(r=[(50, 802), (82, 855), (95, 910), (100, 965), (102, 1020), (105, 1085)], plen=58, lit=0.55, seed=1),
+    dict(r=[(395, 865), (350, 877), (300, 910), (260, 940), (225, 980), (190, 1030), (165, 1085)], plen=48,
+         lit=0.9, seed=2),
+    dict(r=[(520, 995), (450, 990), (390, 1000), (330, 1020), (280, 1050), (250, 1085)], plen=38, lit=0.9, seed=3),
+    dict(r=[(1725, 800), (1760, 830), (1790, 870), (1815, 910), (1835, 960), (1850, 1010), (1865, 1060),
+            (1870, 1085)], plen=62, lit=0.6, seed=4),
+    dict(r=[(1550, 891), (1610, 910), (1660, 940), (1700, 975), (1740, 1020), (1770, 1060), (1780, 1085)],
+         plen=42, lit=0.8, seed=5),
+]
+
+
+def frond(sh, rachis, plen, lit=0.8, seed=0, angle=64, width=0.34, gap=1.6, shade_level=0.5):
+    """One fern frond. Pinnae alternate along the rachis, lance-shaped, angled `angle` degrees off the rachis
+    toward the tip and curving forward, longest a third of the way up, with a gap between neighbours.
+    The base part (1 - lit of the length) is in shade: tone, no midrib."""
+    rng = np.random.default_rng(seed)
+    C = geom.catmull(np.array(rachis[::-1], float), 10)          # base -> tip
+    Q = geom.resample(C, 1.0)[0]
+    s = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(Q, axis=0).T))])
+    total = s[-1]
+    FR.line(sh, rachis[::-1], pen='g_pen', pressure=0.3, taper=(0.2, 3.0), seed=seed * 100)
+    an = np.radians(angle)
+    sp = total * 0.10
+    k = 0
+    while sp < total * 0.97:
+        t = sp / total
+        env = min(1.0, (t - 0.04) / 0.26) * min(1.0, (1 - t) / 0.7)
+        l = plen * max(env, 0.10) * rng.uniform(0.92, 1.06)
+        w = width * l
+        i = min(max(int(np.searchsorted(s, sp)), 1), len(Q) - 2)
+        base = Q[i]
+        T = Q[i + 1] - Q[i - 1]; T = T / np.hypot(*T)
+        Nn = np.array([-T[1], T[0]])
+        for side in (1, -1):
+            b0 = base + T * (0.5 * w * gap * 0.5 * (side > 0))
+            ax = T * np.cos(an) + Nn * side * np.sin(an)
+            uu = np.linspace(0, 1, 12)
+            bend = (T - ax * (T @ ax)) * 0.12 * l                  # curve forward, toward the tip
+            cen = b0[None] + ax[None] * (uu[:, None] * l) + bend[None] * uu[:, None] ** 2
+            hw = w * 0.5 * np.where(uu < 0.25, (uu / 0.25) ** 0.5, ((1 - uu) / 0.75) ** 0.85)
+            hw[0] = w * 0.12
+            d = np.gradient(cen, axis=0); d /= np.hypot(d[:, 0], d[:, 1])[:, None] + 1e-9
+            nrm = np.c_[-d[:, 1], d[:, 0]]
+            poly = np.vstack([cen + nrm * hw[:, None], (cen - nrm * hw[:, None])[::-1]])
+            pp = rpoly(poly)
+            litp = t > 1 - lit
+            sh.fill(pp, mode='white')
+            if not litp:
+                tone(sh, pp, level=shade_level, lpi=LPI)
+            sh.stroke(pp + pp[:1], pen='maru', pressure=0.3 if litp else 0.22, taper=(0, 0), seed=seed * 100 + k)
+            if litp and l > 18:
+                FR.line(sh, cen[1:9], pen='maru', pressure=0.14, taper=(0.3, 1.0), seed=seed * 100 + 50 + k)
+            k += 1
+        sp += w * gap
+
+
+def ferns(sh):
+    for f in FERNS:
+        frond(sh, f['r'], f['plen'] * 1.2, f['lit'], f['seed'])
+
+
+# ------------------------------------------------------------------ butterflies (hand placed, ref px)
+BUTTERFLIES = [((488, 934), 27, -0.2), ((1528, 946), 29, 0.15), ((1312, 878), 16, 0.2), ((1100, 820), 15, -0.1),
+               ((1162, 631), 8, 0.0), ((1223, 626), 9, 0.2), ((1298, 718), 8, 0.1), ((852, 425), 7, 0.0)]
+
+
+def butterfly(sh, c, r, tilt, seed):
+    cx, cy = c
+    ca, sa = np.cos(tilt), np.sin(tilt)
+    rot = lambda x, y: (cx + x * ca - y * sa, cy + x * sa + y * ca)
+    # wings raised in a V, seen from the side: the near pair large, the far pair peeking out behind
+    wings = [[(0, 0), (0.25, -1.0), (0.85, -0.95), (0.95, -0.45), (0.35, 0.05)],
+             [(0, 0), (-0.2, -0.85), (-0.7, -0.75), (-0.62, -0.3), (-0.15, 0.02)],
+             [(0.05, 0.05), (0.6, 0.12), (0.5, 0.5), (0.15, 0.45)]]
+    shapes = [FR.poly([rot(x * r, y * r) for x, y in w], smooth=4) for w in wings]
+    m = np.logical_or.reduce(shapes)
+    sh.fill(nd.binary_dilation(m, iterations=2), mode='white')
+    for k, w in enumerate((wings[1], wings[2], wings[0])):        # far wing first, near wing over it
+        pm_ = FR.poly([rot(x * r, y * r) for x, y in w], smooth=4)
+        sh.fill(pm_, mode='white')
+        prep.ink_outline(sh, pm_, pen='maru', pressure=(0.18, 0.3), seed=seed + k, min_len=4)
+    FR.line(sh, [rot(-0.05 * r, -0.1 * r), rot(0.1 * r, 0.4 * r)], pen='maru', pressure=0.4, seed=seed + 5)
+    # a few sparkles round the big ones
+    if r > 15:
+        rng = np.random.default_rng(seed)
+        for j in range(4):
+            a_ = rng.uniform(0, 2 * np.pi); d_ = rng.uniform(1.4, 2.0) * r
+            q = (cx + np.cos(a_) * d_, cy + np.sin(a_) * d_)
+            sh.fill(FR.disc(q, rng.uniform(0.8, 1.4)), mode='white')
+
+
+def butterflies(sh):
+    for k, (c, r, tl) in enumerate(BUTTERFLIES):
+        butterfly(sh, c, r, tl, 800 + 10 * k)
+
+
+def draw(sh):
+    t0 = time.time()
+    background(sh); print('back', round(time.time() - t0))
+    all_trunks(sh); print('trunks', round(time.time() - t0))
+    shafts(sh); print('shafts', round(time.time() - t0))
+    ng = ground(sh); path(sh); print('ground', ng, round(time.time() - t0))
+    rocks(sh); roots(sh)
+    ferns(sh); print('ferns', round(time.time() - t0))
+    butterflies(sh)
+
+
+if __name__ == '__main__':
+    t0 = time.time()
+    sh = Sheet(W, H, px_per_mm=PPM, journal=sys.argv[1] if len(sys.argv) > 1 else None, seed=7)
+    with sh.clip(PANEL):
+        draw(sh)
+    effects.border(sh, PANEL, 0.8)
+    sh.png('panel.png')
+    print('strokes', sh.stats['strokes'], round(time.time() - t0), 's')
