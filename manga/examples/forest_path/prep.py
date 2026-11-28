@@ -82,7 +82,7 @@ bfly = keep[lab]
 back = ~ground & ~near & ~mid & ~sky
 
 np.savez_compressed('zones.npz', sky=sky, back=back, near=near, mid=mid, label=label, ground=ground, path=path,
-                    rock=rock, butterfly=bfly)
+                    rock=rock, butterfly=bfly, ground_line=np.array(GROUND))
 
 cols = {'back': (60, 140, 90), 'sky': (255, 255, 255), 'near': (20, 20, 20), 'mid': (110, 110, 110),
         'ground': (150, 120, 60), 'path': (240, 200, 150), 'rock': (90, 110, 170), 'butterfly': (255, 0, 255)}

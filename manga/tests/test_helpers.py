@@ -483,3 +483,22 @@ def test_animate_a_journal(tmp_path):
     frames = pick(np.arange(11.0), smalls, 11, even=0.5)
     assert frames == sorted(frames) and frames[0] == 0 and frames[-1] == 10
     assert len(set(frames)) > 6
+
+
+def test_clump_edge_grows_a_bumpy_rim_only_where_kept():
+    m = np.zeros((120, 160), bool); m[40:80, 40:120] = True
+    out = nature.clump_edge(m, np.random.default_rng(0), keep=lambda Q: Q[:, 1] < 50)
+    assert out[m].all()                                  # never eats into the shape
+    grown = out & ~m
+    assert grown.any()
+    assert grown[:40].sum() > 5 * grown[80:].sum()        # bumps along the kept (top) edge only
+
+
+def test_moss_marks_cluster_toward_the_edge_and_scallops_draw():
+    sh = Sheet(200, 120, px_per_mm=8)
+    m = np.zeros((120, 200), bool); m[20:100, 20:180] = True
+    shade = np.zeros_like(m); shade[:, 150:] = True
+    n = nature.moss(sh, m & ~shade, edge=shade, rng=np.random.default_rng(1), falloff=20)
+    assert n > 0
+    k = nature.scallops(Sheet(200, 120, px_per_mm=8), m, rng=np.random.default_rng(2))
+    assert k > 10

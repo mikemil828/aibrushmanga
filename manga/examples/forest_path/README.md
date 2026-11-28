@@ -1,0 +1,27 @@
+# Forest-path panel
+
+A single wide panel with no figure, drawn to test the engine on a purely environmental scene: tall trunks,
+light shafts, mossy banks with roots, ferns, a path into a bright gap and a few white butterflies.
+
+```
+python3 manga/examples/forest_path/prep.py             # region map -> zones.npz (about 2 s)
+python3 manga/examples/forest_path/panel.py page.jsonl  # the panel -> panel.png + journal (about 60 s)
+python3 -m manga.replay manga/examples/forest_path/page.jsonl --scale 2 --out panel_x2.png
+```
+
+The reference image (`ref.png`, 1920 x 1080) is not in the repository; put your own copy next to the scripts.
+
+The decisions are written at the top of `panel.py`. Drawn by hand rather than taken from colour: every trunk
+(`trunks.py`, rows of left and right edge read off `tools.gridcrop`), the ground line, the path, the light
+shafts, the roots, the right-hand rock, the fern fronds and broadleaf plants, and the butterflies. Colour only
+splits things inside a zone (lit bark from shaded bark, sunlit moss from shade, the canopy's lit leaves).
+
+Lessons:
+- Colour can't separate a dark trunk from dark canopy, and a directional filter can't find the shafts: both
+  overlap the leaf texture. Hand shapes took less time than tuning thresholds.
+- Depth by value: near trunks black with scraped bark flecks, mid trunks a dark tone, far ones tone only, all
+  fading to paper toward the gap the path leads into.
+- Moss reads as moss when its edge is clumpy (`nature.clump_edge`) and the marks thicken toward the shade
+  (`nature.moss`); three flat tones with smooth edges read as camouflage.
+- Mid trunks need something at their feet (an undergrowth band with a lumpy top), or they stand on a ruled line.
+- Roots need the shadow they cast on the bank below them, and a rim of light on top when they lie in shade.
