@@ -62,11 +62,17 @@ BLACK = 0.08          # reference lightness below which a place is truly black (
 
 def dark(sh, mask, kind='dot', angle=45.0):
     """A dark area, honest to the reference: solid black only where the reference is black; elsewhere a dark
-    dot tone in three flat steps by how dark the reference is there, so dark green or dark bark reads as tone."""
+    tone whose level follows the reference's value continuously (0.58 at L 0.24, near solid at BLACK) and is
+    blurred over a few px, so the tone darkens into the black the way gradation tone does, with no hard step."""
     Ld = nd.gaussian_filter(L, 2.5)
     m = np.asarray(mask, bool)
-    blk = smooth(m & (Ld < BLACK), 2.0) & m
-    lv = np.select([Ld < 0.14, Ld < 0.22], [0.82, 0.7], 0.58)
+    blk = smooth(m & (Ld < BLACK - 0.015), 2.0) & m
+    t = np.clip((0.24 - Ld) / (0.24 - BLACK), 0, 1)
+    lv = 0.58 + 0.38 * t ** 0.9
+    lv = np.where(blk, 1.0, lv)
+    w = nd.gaussian_filter(m.astype(np.float32), 5.0)
+    lv = nd.gaussian_filter(np.where(m, lv, 0) .astype(np.float32), 5.0) / np.maximum(w, 1e-3)
+    lv = np.clip(lv, 0.5, 0.97)
     rest = m & ~blk
     sh.fill(upm(rest), mode='white')
     lay(sh, rest, lv, kind=kind, angle=angle)
@@ -184,14 +190,15 @@ def trunk(sh, name, t):
         Lf = nd.gaussian_filter(L, 1.0)
         fl_w = shadow & (Lf > 0.52)                          # lit flecks inside the shadow -> scraped white
         fl_w = nd.binary_opening(fl_w, iterations=1)
-        fl_b = m & ~shadow & (Lf < 0.40)                     # dark flecks on the lit side -> black
+        fl_b = m & ~shadow & (Lf < 0.40)                     # dark flecks on the lit side -> a soft dark tone
         fl_b = nd.binary_opening(fl_b, iterations=1)
         lit = m & ~shadow
         sh.fill(pm_, mode='white')
         tone(sh, upm(lit), level=0.16, lpi=LPI * 0.8, kind='line', angle=0)   # sunlit bark: a vertical grain
         dark(sh, shadow, kind='line', angle=0)        # bark: a vertical line screen, so trunks part from the dotted forest
         sh.fill(upm(fl_w), mode='white')
-        sh.fill(upm(fl_b))
+        fb = nd.gaussian_filter(fl_b.astype(np.float32), 1.5)     # soft-edged, not a black cut-out (not black in the ref)
+        lay(sh, lit & (fb > 0.08), np.clip(0.15 + 0.6 * fb, 0, 0.75), kind='line', angle=0)
         bark_lines(sh, t, upm(lit), rng)
         prep.ink_outline(sh, pm_, pen='g_pen', pressure=(0.45, 0.95), seed=200 + len(name))
     else:
