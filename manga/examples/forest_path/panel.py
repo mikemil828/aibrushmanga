@@ -477,8 +477,11 @@ def mossy_bases():
     xs = np.arange(RW)
     h = 45 + 18 * np.sin(xs / 31.0) + nd.gaussian_filter1d(rng.normal(0, 14, RW), 4)
     h += 150 * np.exp(-((xs - 1395) / 45.0) ** 2)            # the big right trunk: moss runs up its root flare
-    h += 35 * (xs < 330)                                      # the left trunk's flare sits deeper in the moss
-    band = Z['near'] & (YY > (gl - np.clip(h, 15, 90))[None, :])
+    h += 35 * ((xs > 300) & (xs < 680))                       # T3's flare sits deeper in the moss
+    h -= 15 * (xs < 300)                                      # T1/T2: only a low, lumpy cushion (a flat-topped
+                                                              # band there read as a white patch with a ruled top)
+    band = Z['near'] & (YY > (gl - np.clip(h, 10, 110))[None, :])
+    band &= Z['label'] != list(trunks.TRUNKS).index('T1') + 1     # the edge trunk goes down into the plants instead
     return nature.clump_edge(band, rng, radius=(3.0, 6.0)) & (Z['near'] | Z['ground'])
 
 
