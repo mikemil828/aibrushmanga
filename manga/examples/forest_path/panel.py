@@ -113,6 +113,14 @@ def background(sh):
     far = back & (Lv < nd.gaussian_filter(L, 12) - 0.06) & (YY > 250) & (YY < 820)
     far = nd.binary_opening(far, structure=np.ones((9, 1)))
     lv = np.where(far, np.clip(lv + 0.14, 0.24, 0.62), lv)
+    # the canopy's sunlit masses (yellow-green in the reference) kept nearly paper and the shaded foliage between
+    # them a step darker, so the canopy reads as lit clumps against shade, not one even grey
+    Gs = nd.gaussian_filter(G_ - B_, 2.5)
+    litmass = nd.binary_opening(back & (Gs > 0.12) & (Lb > 0.42) & (YY < 560), iterations=2) & ~far
+    litmass = nature.clump_edge(smooth(litmass, 1.5), np.random.default_rng(121), radius=(2.5, 5.0)) & back & ~far
+    shade_c = back & ~litmass & ~far & (YY < 520) & (lv > 0.05)
+    lv = np.where(litmass, 0.06 * (0.5 + 0.5 * HZ), lv)
+    lv = np.where(shade_c, np.clip(lv + 0.1 * np.clip(1 - YY / 520, 0, 1) + 0.04, 0, 0.6), lv)
     lay(sh, back, lv)
     # the canopy's sunlit leaves: each one paper, scraped out of the tone. Near the top (closest to us, biggest)
     # each gets a closed maru outline; deeper in, the shapes alone, so the canopy recedes
@@ -165,6 +173,12 @@ def background(sh):
     keep = np.zeros(n + 1, bool); keep[1:] = area >= 150
     nature.scallops(sh, keep[lab], P, rng, step=(5, 9), bulge=0.45, skip=0.3, pressure=0.32, seed=15000,
                     keep=lambda Q: geom.normals(Q)[:, 1] < 0.3)
+    # the lit masses' edges: rows of leaf arcs along their lower and outer sides (light comes from above)
+    lab, n = nd.label(litmass)
+    area = nd.sum(litmass, lab, np.arange(1, n + 1))
+    keep = np.zeros(n + 1, bool); keep[1:] = area >= 80
+    nature.scallops(sh, keep[lab], P, np.random.default_rng(131), step=(4, 7), bulge=0.45, skip=0.25,
+                    pressure=0.3, seed=16000, keep=lambda Q: geom.normals(Q)[:, 1] > -0.4)
     print('canopy leaves', nleaf)
     # the undergrowth's lit leaves: tops only
     lit = back & (Lb > 0.62) & (G_ > B_) & (YY >= 560)
@@ -508,6 +522,10 @@ def ground(sh):
     top = lit & ~nd.binary_erosion(Z['ground'], iterations=3)
     k = nature.edge_grass(sh, top | (lit & nd.binary_dilation(Z['path'], iterations=3) & ~Z['path']), depth, P,
                           rng, every=(9.0, 4.0), length=(5.0, 14.0), seed=20000)
+    # tall grass along the lit bank tops nearest us (the reference's long blades against the light)
+    tall = top & (YY > 700) & ((XX < 820) | (XX > 1080))
+    k += nature.edge_grass(sh, tall, depth, P, rng, every=(16.0, 6.0), count=(2, 2.0), length=(14.0, 22.0),
+                           seed=21000)
     k += nature.tufts(sh, nd.binary_erosion(lit, iterations=4), depth, P, rng, prob=(0.0004, 0.0006),
                       blades=(3, 2), length=(4.0, 10.0), seed=20000 + k)
     n = nm
@@ -523,7 +541,16 @@ def path(sh):
     keep = np.zeros(n + 1, bool); keep[1:] = nd.sum(shadow, lab, np.arange(1, n + 1)) > 12
     shadow = nature.clump_edge(keep[lab], np.random.default_rng(401), step=(3, 6), radius=(1.5, 3.5), out=0.5) & p
     lay(sh, p & ~shadow, 0.08)                                 # the sunlit earth: a breath of tone
-    lay(sh, shadow, np.where(YY > 960, 0.42, 0.3))
+    # the shaded earth as sand (noise) tone, so the path parts from the dot-toned moss banks beside it
+    lay(sh, shadow, np.where(YY > 960, 0.45, 0.3), kind='noise')
+    # sun dapples on the shaded lower path: the reference's tan spots, scraped back to paper, clumpy edged
+    dp = p & (nd.gaussian_filter(L, 1.0) > 0.42) & (YY > 930) & nd.binary_erosion(p, iterations=3)
+    dp = nd.binary_opening(dp, iterations=1)
+    lab, n = nd.label(dp)
+    keep = np.zeros(n + 1, bool); keep[1:] = nd.sum(dp, lab, np.arange(1, n + 1)) > 10
+    dp = nature.clump_edge(keep[lab], np.random.default_rng(403), step=(2, 4), radius=(1.0, 2.5), out=0.8) & p
+    sh.fill(upm(dp & shadow), mode='white')
+    lay(sh, dp & shadow, 0.08)
     nature.scallops(sh, shadow & (YY > 860), P, np.random.default_rng(402), step=(3, 6), bulge=0.3,
                     pressure=0.2, skip=0.4, seed=4100)
     # the path's edges: broken, the moss spilling over them
@@ -531,6 +558,17 @@ def path(sh):
     prep.ink_contour(sh, f, min_len=20, min_run=5, tol=0.6, simplify_first=True, piece=10, pen='maru',
                      pressure=0.35, to_page=P, seed=400,
                      keep=lambda Q: np.random.default_rng(int(Q[0, 0] * 7 + Q[0, 1])).random(len(Q)) > 0.0)
+    # the left bank's lip over the lower path: one firm, broken G-pen line, so bank and path part
+    gl = nd.gaussian_filter(p.astype(np.float32), 2.0)
+    for Pl in geom.outlines(gl, 0.5, 40):
+        Pl = np.asarray(Pl, float)
+        sel = (Pl[:, 1] > 900) & (Pl[:, 0] < np.interp(Pl[:, 1], [900, 1085], [930, 960]))
+        idx = np.nonzero(sel)[0]
+        if len(idx) < 10:
+            continue
+        for run in np.split(idx, np.nonzero(np.diff(idx) > 1)[0] + 1):
+            if len(run) > 10:
+                FR.line(sh, [tuple(q) for q in Pl[run][::3]], pen='g_pen', pressure=0.55, taper=(0.4, 0.8), seed=4500)
     # a few pebbles in the sunlit patches, smaller and fewer further away
     rng = np.random.default_rng(44)
     ys, xs = np.nonzero(p & ~shadow & (YY > 880))
@@ -642,14 +680,27 @@ def right_rock(sh):
     band = (Lr > 0.5) & (R_ > B_) & (XX > 1335) & (XX < 1480) & (YY > 895) & (YY < 1010)
     lit = upm(smooth(nd.binary_closing(band, iterations=1), 0.8)) & rp
     sh.fill(rp, mode='white')
-    tone(sh, rp & ~lit, level=0.62, lpi=LPI)
-    tone(sh, rp & ~lit & (np.arange(W)[None, :] > FR.P(1440, 0)[0]), level=0.74, lpi=LPI)   # the side away from the sun
+    # a boulder, not a slab: the tone deepens away from the sunlit upper left, so the form turns
+    Yp, Xp = np.mgrid[:H, :W]
+    lx, ly = FR.P(1385, 925)
+    d = np.hypot(Xp - lx, (Yp - ly) * 1.1) / (S * 150)
+    tone(sh, rp & ~lit, level=np.clip(0.42 + 0.4 * d, 0.42, 0.85).astype(np.float32), lpi=LPI)
+    # form lines on the shadow side: arcs round the boulder's centre, broken, only where the rock is in shade
+    rng = np.random.default_rng(632)
+    vis = rp & ~nd.binary_dilation(lit, iterations=4)
+    for k in range(7):
+        r = rng.uniform(75, 120)
+        a0, a1 = np.radians(rng.uniform(-40, -5)), np.radians(rng.uniform(25, 70))
+        aa = np.linspace(a0, a1, 14)
+        pts = FR.pts(np.c_[1418 + r * np.cos(aa), 1000 + 0.8 * r * np.sin(aa)])
+        effects.ink_visible(sh, pts, vis, margin=2, pen='maru', pressure=rng.uniform(0.25, 0.4),
+                            taper=(0.5, 0.8), seed=6320 + k)
     # the leaf shadows on the sunlit band, from the reference: dark stripes and spots
     prep.ink_outline(sh, lit, pen='maru', pressure=(0.15, 0.3), seed=631, min_len=6)
     # outline: only the slab's left edge stands clear; its top is under the moss, its bottom in the plants
     f = nd.gaussian_filter(rp.astype(np.float32), 1.5)
     prep.ink_contour(sh, f, min_len=20, min_run=6, tol=0.6, simplify_first=True, piece=30, pen='g_pen',
-                     pressure=0.55, keep=lambda Q: geom.normals(Q)[:, 0] < -0.4, seed=640)
+                     pressure=0.7, keep=lambda Q: geom.normals(Q)[:, 0] < -0.25, seed=640)
     # the mossy bank hangs over the rock's top: paper moss with a clumpy lower edge and its shadow on the rock
     cap = nature.clump_edge(np.asarray(FR.poly(MOSS_CAP, smooth=4)), np.random.default_rng(650), step=(6, 11),
                             radius=(6.0, 12.0), keep=lambda Q: Q[:, 1] > FR.P(0, 895)[1])
