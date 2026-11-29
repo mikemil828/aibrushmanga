@@ -3,6 +3,7 @@
 Things colour can't draw: the poles, lamps and traffic lights, the taxi, the umbrellas, the railings on the two
 foreground roofs, and the crosswalk areas (the stripes inside them are found by value).
 """
+import numpy as np
 
 # poles: (x, y_top, y_bottom, width px)
 POLES = [(683, 520, 890, 7), (862, 468, 672, 5), (940, 462, 612, 1.8), (985, 455, 592, 1.4), (1015, 452, 575, 1.1),
@@ -38,9 +39,16 @@ WALKERS = [(1033, 815, 1066, 880), (1062, 802, 1096, 872), (733, 768, 756, 824),
            (889, 615, 905, 654), (914, 598, 928, 632)]
 
 # crosswalk areas: stripes inside them are the bright parts
+# the two side crossings, re-read at 3x (review: the first version ran onto the sidewalk): parallelograms
+# (top-left, top-right, bottom-right, bottom-left) and the number of stripes in each
+SIDE_CROSS_L = [(460, 967), (619, 965), (526, 1078), (382, 1080)]
+SIDE_CROSS_R = [(1232, 968), (1360, 968), (1404, 1078), (1257, 1080)]
+# the curb each side crossing starts from (the stripes are painted on the road, below the curb)
+SIDE_CURBS = [[(372, 964), (500, 963), (628, 958)], [(1222, 957), (1330, 963), (1446, 985)]]
+SIDE_BARS = {'L': (8, 0.58), 'R': (10, 0.6)}
+
 CROSSWALKS = [[(762, 826), (1168, 826), (1172, 907), (728, 907)],
-              [(392, 935), (615, 965), (600, 1080), (385, 1080)],
-              [(1228, 955), (1400, 985), (1405, 1080), (1240, 1080)]]
+              SIDE_CROSS_L, SIDE_CROSS_R]
 
 # railings on the foreground roofs: (top rail, bottom rail, posts every n px)
 RAILINGS = [([(92, 672), (236, 678)], [(92, 735), (236, 730)], 22),
@@ -62,11 +70,13 @@ def crosswalk_stripes():
         ya, yb = 905, 827
         f = (ya - yb) / (ya - vy)
         out.append([(xa + (vx - xa) * f, yb), (xb + (vx - xb) * f, yb), (xb, ya), (xa, ya)])
-    for (x0, x1, y0, slope, period, w) in ((385, 620, 940, 0.134, 20, 11), (1225, 1410, 962, 0.17, 17, 9.5)):
-        y = y0
-        while y < 1090:
-            out.append([(x0, y), (x1, y + slope * (x1 - x0)), (x1, y + w + slope * (x1 - x0)), (x0, y + w)])
-            y += period
+    for q, (n, fill) in ((SIDE_CROSS_L, SIDE_BARS['L']), (SIDE_CROSS_R, SIDE_BARS['R'])):
+        tl, tr, br, bl = (np.array(p, float) for p in q)
+        for i in range(n):                                 # bars stacked down the parallelogram
+            t0, t1 = i / n, (i + fill) / n
+            l0, l1 = tl + (bl - tl) * t0, tl + (bl - tl) * t1
+            r0, r1 = tr + (br - tr) * t0, tr + (br - tr) * t1
+            out.append([tuple(l0), tuple(r0), tuple(r1), tuple(l1)])
     return out
 
 # awnings: boxes (x0, y0, x1, y1) that hold one awning; its shape is the red/green colour inside the box

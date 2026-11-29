@@ -52,5 +52,10 @@ Review comments on round 3:
   sign faces, which get their own tone), so the tubes, the brightest windows and the heart of the glow are now
   the brightest things. The crosswalk stripes keep a near-paper cap, as the street's brightest marks.
 
+- "The walkway extends onto the sidewalk and floats above the street": the side crossings re-read at 3x as
+  parallelograms (`street.SIDE_CROSS_L/R`) with stripes stacked inside them, the gaps between the stripes and
+  the strip under the curb set to dark road tone, and the curb drawn as a firm G-pen line the crossing starts
+  from.
+
 Still weak: the near right building is still detected black with ragged edges (the same hand treatment as the
 left one would fix it); the plants are simple; the small far signs between the towers are lost in the glow.

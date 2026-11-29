@@ -182,6 +182,16 @@ def level_map():
     # white places (tubes, the brightest windows, the heart of the glow) stand out as the brightest things
     lv = np.where(signs, lv, np.maximum(lv, paper_floor()))     # sign faces get their own tone in neon()
     lv[stripes] = np.minimum(lv[stripes], 0.07)                  # stripes: the street's brightest marks
+    # the side crossings lie on the asphalt: the gaps between their stripes are dark road, so the stripes read as
+    # paint on the street and not as a grille floating over it
+    for q in (st.SIDE_CROSS_L, st.SIDE_CROSS_R):
+        gap = rpoly(q) & ~stripes
+        lv[gap] = np.maximum(lv[gap], 0.72)
+        # and the strip between the curb and the first stripe is road too
+        tl, tr = q[0], q[1]
+        strip = rpoly([(tl[0] - 8, tl[1] - 6), (tr[0] + 8, tr[1] - 6), (tr[0] + 8, tr[1] + 1), (tl[0] - 8, tl[1] + 1)])
+        strip &= ~stripes
+        lv[strip] = np.maximum(lv[strip], 0.72)
     return lv, blk
 
 
@@ -500,6 +510,9 @@ def crosswalks(sh):
         if len(Q) > 1:
             sh.stroke([tuple(p[:2]) for p in Q], pen='maru', pressure=0.35, taper=(0, 0), seed=33000 + n)
             n += 1
+    for k, c in enumerate(st.SIDE_CURBS):                    # the curb: a firm line the crossing hangs from
+        FR.line(sh, c, pen='g_pen', pressure=0.7, taper=(0.4, 0.4), seed=33200 + k)
+        n += 1
     y0, y1 = st.FAR_BAND
     for k, (x, w) in enumerate(st.FAR_STRIPES):
         q = [(x + 2, y0), (x + 2 + w, y0), (x + w, y1), (x, y1)]
