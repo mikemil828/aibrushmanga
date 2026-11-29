@@ -62,5 +62,13 @@ Review comments on round 3:
   gaps to a mid tone, and the stripe outlines stop at their edge (`geom.visible_runs`), so each reflection lies
   over the paint as one band.
 
-Still weak: the near right building is still detected black with ragged edges (the same hand treatment as the
-left one would fix it); the plants are simple; the small far signs between the towers are lost in the glow.
+Round 4:
+- The near right building drawn from hand shapes like the left one (wall following its parapet and roof boxes,
+  parapet band, lit rims and seams scraped white, heavy window frame with mullion).
+- Lit windows on the near buildings read by their brightest channel (an orange room is a light, not mid-grey).
+- Window frames: each lit window set in a dark face gets a thin outline and a mullion wherever the reference has
+  a dark upright inside it; lit patches in the glow down the street are skipped.
+- The left block's roof railing, lighter than the near ones.
+
+Still weak: the plants are simple; the small far signs between the towers are lost in the glow; the shop level on
+the left is still a patchy mix of tones.

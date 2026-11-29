@@ -168,7 +168,21 @@ def level_map():
     fgb = nd.binary_opening(nd.binary_fill_holes(fgb) & ~win, iterations=4) & fg
     # the near left building is drawn from hand shapes instead
     fgl = rpoly(prep_.FG_LEFT)
-    fgb &= ~fgl
+    Lw_ = nd.gaussian_filter(L, 1.5)
+    fgr = rpoly(st.FGR_WALL)
+    fgb &= ~fgl & ~fgr
+    wr = rpoly(st.FGR_WINDOW)
+    blk = blk & ~fgr
+    blk |= fgr & ~wr
+    for q, t in ((st.FGR_PARAPET, 0.74),):
+        m = rpoly(q) & fgr
+        blk &= ~m
+        lv[m] = t
+    # a lit window is a light source: read by its brightest channel (an orange room is bright, not mid-grey)
+    Mw = nd.gaussian_filter(ref.max(2), 1.5)
+    for q in (st.FGR_WINDOW, st.FGL_WINDOW):
+        wm = rpoly(q)
+        lv[wm] = np.select([Mw[wm] > 0.93, Mw[wm] > 0.75, Mw[wm] > 0.5], [0.07, 0.16, 0.3], 0.5)
     wq = rpoly(st.FGL_WINDOW)
     blk = blk & ~fgl
     blk |= (rpoly(st.FGL_WALL) | rpoly(st.FGL_HOUSING)) & ~wq & ~rpoly(st.LIGHTBOX)
@@ -178,7 +192,7 @@ def level_map():
     roof = rpoly(st.FGL_ROOF) & ~blk
     lv[roof] = 0.72
     Lw = nd.gaussian_filter(L, 1.5)
-    lv[wq] = np.select([Lw[wq] > 0.62, Lw[wq] > 0.42], [0.0, 0.18], 0.4)
+    pass                                                         # the window: set with the right one above
     lv[rpoly(st.LIGHTBOX)] = 0
     blk |= fgb
     lv[blk] = 0.8
@@ -536,15 +550,16 @@ def crosswalks(sh):
 def railings(sh):
     n = 0
     for k, (top, bot, step) in enumerate(st.RAILINGS):
+        wt = 1.0 if k < 3 else 0.5                      # the far roof railing: lighter, it is further away
         t0, t1 = np.array(top, float)
         b0, b1 = np.array(bot, float)
         ln = np.hypot(*(t1 - t0))
         for i, t in enumerate(np.arange(0, 1.0001, step / ln)):
             a, b = t0 + (t1 - t0) * t, b0 + (b1 - b0) * t
-            sh.stroke(FR.pts([a, b]), pen=bar(2.6), taper=(0, 0), smooth=False, seed=34000 + 100 * k + i)
+            sh.stroke(FR.pts([a, b]), pen=bar(2.6 * wt), taper=(0, 0), smooth=False, seed=34000 + 100 * k + i)
             n += 1
-        sh.stroke(FR.pts(top), pen=bar(4), taper=(0, 0), smooth=False, seed=34500 + k)
-        sh.stroke(FR.pts(bot), pen=bar(3), taper=(0, 0), smooth=False, seed=34600 + k)
+        sh.stroke(FR.pts(top), pen=bar(4 * wt), taper=(0, 0), smooth=False, seed=34500 + k)
+        sh.stroke(FR.pts(bot), pen=bar(3 * wt), taper=(0, 0), smooth=False, seed=34600 + k)
     return n
 
 
@@ -644,6 +659,62 @@ def near_left(sh):
     return n + 8
 
 
+def window_frames(sh):
+    """Lit windows on the building faces get their frames: a thin outline round each pane group and a mullion
+    wherever the reference has a dark upright inside it (review round 4: the windows read as white blobs)."""
+    lb_ = lit & (nd.gaussian_filter(L, 1.2) > 0.55)
+    wins = windows(lb_) & build & ~signs & ~shops
+    lab, n_ = nd.label(wins)
+    g = nd.gaussian_filter(L, 0.7)
+    n = 0
+    for i, sl in enumerate(nd.find_objects(lab), 1):
+        y0, y1, x0, x1 = sl[0].start, sl[0].stop, sl[1].start, sl[1].stop
+        h, w = y1 - y0, x1 - x0
+        if h * w < 80 or h < 6 or w < 6:
+            continue
+        # only a window set in a dark face: a lit patch inside the glow down the street is not a window
+        ring = g[max(y0 - 6, 0):y1 + 6, max(x0 - 6, 0):x1 + 6].copy()
+        ring[6:6 + h, 6:6 + w] = np.nan
+        if np.nanmedian(ring) > 0.4 or np.hypot((x0 + x1) / 2 - VP[0], ((y0 + y1) / 2 - VP[1]) / 0.7) < 230:
+            continue
+        box = [(x0, y0), (x1, y0), (x1, y1), (x0, y1), (x0, y0)]
+        sh.stroke(FR.pts(box), pen='maru', pressure=0.5, taper=(0, 0), smooth=False, seed=45000 + n)
+        n += 1
+        prof = g[y0 + 1:y1 - 1, x0:x1].mean(0)
+        base = nd.maximum_filter1d(prof, 9)
+        cand = np.nonzero((prof == nd.minimum_filter1d(prof, 7)) & (base - prof > 0.12))[0]
+        last = -99
+        for c in cand:
+            if c < 3 or c > w - 4 or c - last < 6:
+                continue
+            last = c
+            sh.stroke(FR.pts([(x0 + c + 0.5, y0), (x0 + c + 0.5, y1)]), pen=bar(1.6), taper=(0, 0), smooth=False,
+                      seed=45000 + n)
+            n += 1
+    return n
+
+
+def near_right(sh):
+    """The near right building: lit rims and seams scraped white, a heavy window frame with its mullion."""
+    n = 0
+    for k, (a, b) in enumerate(st.FGR_RIMS):
+        sh.stroke([P(*a), P(*b)], pen='maru', pressure=0.75, mode='white', taper=(0.6, 0.6), smooth=False,
+                  seed=44000 + k)
+        n += 1
+    for k, (a, b) in enumerate(st.FGR_SEAMS):
+        sh.stroke([P(*a), P(*b)], pen='maru', pressure=0.25, mode='white', taper=(1.0, 1.0), smooth=False,
+                  seed=44050 + k)
+        n += 1
+    W_ = st.FGR_WINDOW
+    for k in range(4):
+        sh.stroke([P(*W_[k]), P(*W_[(k + 1) % 4])], pen=bar(5), taper=(0, 0), smooth=False, seed=44100 + k)
+    sh.stroke([P(*st.FGR_MULLION[0]), P(*st.FGR_MULLION[1])], pen=bar(4), taper=(0, 0), smooth=False, seed=44110)
+    a, b = np.array(W_[3], float), np.array(W_[2], float)
+    sh.stroke([P(*(a + (0, -6))), P(*(b + (0, -6)))], pen='maru', pressure=0.5, mode='white', taper=(0.3, 0.3),
+              smooth=False, seed=44120)
+    return n + 6
+
+
 def reflections(sh):
     """The taxi and the two umbrellas on the crossing mirrored in the wet road: a lighter, broken copy."""
     n = 0
@@ -683,7 +754,8 @@ def ruled(sh):
     bld = build | fg
     fgl = rpoly(prep_.FG_LEFT)                  # drawn by hand in near_left()
     mid = lambda s: (int((s[1] + s[3]) / 2), int((s[0] + s[2]) / 2))
-    near = [s for s in segments() if fg[mid(s)] and not fgl[mid(s)]]
+    fgr = rpoly(st.FGR_WALL)
+    near = [s for s in segments() if fg[mid(s)] and not fgl[mid(s)] and not fgr[mid(s)]]
     rest = [s for s in segments() if not fg[mid(s)]]
     # on the foreground buildings the edges are lit rims: scraped white where they cross black, inked elsewhere
     on_black = [s for s in near if BLK[int((s[1] + s[3]) / 2), int((s[0] + s[2]) / 2)]]
@@ -735,6 +807,8 @@ def draw(sh, parts=('base', 'sky', 'neon', 'ruled', 'cross', 'wires', 'furniture
             out['far'] = farstreet(sh)
         if 'ruled' in parts:
             out['near_left'] = near_left(sh)
+            out['windows'] = window_frames(sh)
+            out['near_right'] = near_right(sh)
         if 'cross' in parts:
             out['cross'] = crosswalks(sh)
         if 'railings' in parts:
