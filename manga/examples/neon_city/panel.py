@@ -90,6 +90,11 @@ stripes = np.zeros((RH, RW), bool)
 for q in st.crosswalk_stripes():
     stripes |= rpoly(q)
 stripes &= cw
+# the neon's coloured reflections on the wet road run over the crossings (review: the stripes covered them):
+# saturated, bright, smeared downward like the streaks they are
+_sat = nd.gaussian_filter(ref.max(2) - ref.min(2), (10, 1.5))
+crossrefl = (_sat > 0.28) & (nd.gaussian_filter(ref.max(2), (10, 1.5)) > 0.5) & cw
+crossrefl = nd.binary_opening(crossrefl, iterations=2)
 
 
 def level_map():
@@ -192,6 +197,10 @@ def level_map():
         strip = rpoly([(tl[0] - 8, tl[1] - 6), (tr[0] + 8, tr[1] - 6), (tr[0] + 8, tr[1] + 1), (tl[0] - 8, tl[1] + 1)])
         strip &= ~stripes
         lv[strip] = np.maximum(lv[strip], 0.72)
+    # where a reflection crosses a crossing it lies over both stripe and gap: one light band, the stripes only
+    # faintly lighter inside it
+    lv[crossrefl & stripes] = 0.1
+    lv[crossrefl & ~stripes] = 0.5
     return lv, blk
 
 
@@ -505,10 +514,11 @@ def umbrellas(sh):
 def crosswalks(sh):
     f = up(nd.gaussian_filter(stripes.astype(np.float32), 0.8))
     n = 0
+    clear = ~upm(nd.binary_dilation(crossrefl, iterations=1))       # no stripe edge across a reflection
     for Pl in geom.outlines(f, 0.5, 12):
         Q = geom.simplify(Pl, 0.8)
-        if len(Q) > 1:
-            sh.stroke([tuple(p[:2]) for p in Q], pen='maru', pressure=0.35, taper=(0, 0), seed=33000 + n)
+        for run in geom.visible_runs(Q[:, :2], clear, step=2.0, min_len=4):
+            sh.stroke(run, pen='maru', pressure=0.35, taper=(0, 0), seed=33000 + n)
             n += 1
     for k, c in enumerate(st.SIDE_CURBS):                    # the curb: a firm line the crossing hangs from
         FR.line(sh, c, pen='g_pen', pressure=0.7, taper=(0.4, 0.4), seed=33200 + k)

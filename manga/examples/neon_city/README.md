@@ -57,5 +57,10 @@ Review comments on round 3:
   the strip under the curb set to dark road tone, and the curb drawn as a firm G-pen line the crossing starts
   from.
 
+- "The light reflections should cover the walkway": the coloured reflections on the crossings are found by
+  saturation (smeared downward, like the streaks they are). Inside them the stripes drop to a light tone and the
+  gaps to a mid tone, and the stripe outlines stop at their edge (`geom.visible_runs`), so each reflection lies
+  over the paint as one band.
+
 Still weak: the near right building is still detected black with ragged edges (the same hand treatment as the
 left one would fix it); the plants are simple; the small far signs between the towers are lost in the glow.
