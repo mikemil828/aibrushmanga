@@ -584,23 +584,64 @@ def shopdetail(sh):
             Q = geom.simplify(Pl, 1.0)
             sh.stroke([tuple(p[:2]) for p in Q], pen='g_pen', pressure=0.45, taper=(0.3, 0.3), seed=39000 + n)
             n += 1
+    for k, (back, front) in enumerate(st.HAND_AWNINGS):
+        (a0, a1), (b0, b1) = back, front
+        q = [a0, a1, b1, b0]
+        m = FR.poly(q, smooth=0)
+        sh.fill(m, mode='white')
+        tone(sh, m, level=0.45, lpi=34, kind='line', angle=0)          # canvas stripes
+        # the valance: a band below the front edge with a scalloped hem
+        b0a, b1a = np.array(b0, float), np.array(b1, float)
+        hem = []
+        ns = 7
+        for i in range(ns * 4 + 1):
+            t = i / (ns * 4)
+            p_ = b0a + (b1a - b0a) * t
+            hem.append((p_[0], p_[1] + 7 + 2.5 * abs(np.sin(np.pi * t * ns))))
+        val = [tuple(b0a), tuple(b1a)] + hem[::-1]
+        vm = FR.poly(val, smooth=0)
+        sh.fill(vm, mode='white')
+        tone(sh, vm, level=0.6, lpi=34, kind='line', angle=0)
+        FR.line(sh, q + q[:1], pen='g_pen', pressure=0.45, taper=(0, 0), seed=39200 + k)
+        FR.line(sh, hem, pen='maru', pressure=0.45, taper=(0.2, 0.2), seed=39250 + k)
+        n += 2
+    # shop fronts: glass paper with the goods in light tone, a frame and mullions
+    Mx = nd.gaussian_filter(ref.max(2), 1.5)
+    for k, ((x0, y0, x1, y1), mull) in enumerate(st.SHOPFRONTS):
+        m = np.zeros((RH, RW), bool); m[y0:y1, x0:x1] = True
+        m &= ~signs & ~rpoly(st.LIGHTBOX)
+        lvl = np.where(Mx > 0.93, 0.0, np.where(Mx > 0.75, 0.12, 0.26))
+        sh.fill(upm(m), mode='white')
+        lay(sh, m, np.where(m, lvl, 0))
+        box = [(x0, y0), (x1, y0), (x1, y1), (x0, y1), (x0, y0)]
+        sh.stroke(FR.pts(box), pen='maru', pressure=0.7, taper=(0, 0), smooth=False, seed=39300 + k)
+        for j, x in enumerate(mull):
+            sh.stroke(FR.pts([(x, y0), (x, y1)]), pen=bar(2.4), taper=(0, 0), smooth=False, seed=39310 + 10 * k + j)
+        n += 1
     rng = np.random.default_rng(41)
     for k, ((cx, cy), r, pot) in enumerate(st.PLANTS):
         sh.fill(FR.poly(pot, smooth=0), mode='white')
         tone(sh, FR.poly(pot, smooth=0), level=0.66, lpi=LPI)
         FR.line(sh, pot + pot[:1], pen='maru', pressure=0.5, taper=(0, 0), seed=39500 + k)
-        th = np.linspace(0, 2 * np.pi, 60)
-        rr = r * (1 + 0.1 * np.abs(np.sin(5.5 * th + k)))
-        bush = np.c_[cx + rr * np.cos(th), cy + 0.85 * rr * np.sin(th)]
+        # the foliage: a lumpy dark mass with lit leaf clumps on its upper side
+        r = float(r)
+        th = np.linspace(0, 2 * np.pi, 72)
+        rr = r * (1 + 0.09 * np.sin(9 * th + k) + 0.05 * np.sin(17 * th))
+        bush = np.c_[cx + rr * np.cos(th), cy + 0.82 * rr * np.sin(th)]
         bm = FR.poly(bush, smooth=0)
         sh.fill(bm, mode='white')
-        tone(sh, bm, level=0.3, lpi=LPI)
-        FR.line(sh, bush.tolist() + bush[:1].tolist(), pen='maru', pressure=0.55, taper=(0, 0), seed=39600 + k)
-        for j in range(5):                                  # leaf clusters: small lit arcs
-            a = rng.uniform(0, 2 * np.pi); q = rng.uniform(0.2, 0.7) * r
-            px, py = cx + q * np.cos(a), cy + q * np.sin(a) * 0.85
-            arc = [(px - 4, py + 1), (px, py - 3), (px + 4, py + 1)]
-            FR.line(sh, arc, pen='maru', pressure=0.35, seed=39700 + 10 * k + j)
+        tone(sh, bm, level=0.7, lpi=LPI)
+        for j in range(7):
+            a = rng.uniform(np.pi * 1.1, np.pi * 1.9); q = rng.uniform(0.2, 0.7) * r
+            x, y = cx + q * np.cos(a), cy + 0.82 * q * np.sin(a)
+            c = r * rng.uniform(0.22, 0.32)
+            d = FR.disc((x, y), c) & bm
+            sh.fill(d, mode='white')
+            tone(sh, d, level=0.18, lpi=LPI)
+            ar = np.linspace(np.pi * 0.05, np.pi * 0.95, 7)
+            FR.line(sh, [(x + c * np.cos(t), y + c * np.sin(t)) for t in ar], pen='maru', pressure=0.45,
+                    taper=(0.2, 0.2), seed=39600 + 20 * k + j)
+        sh.stroke(FR.pts(np.vstack([bush, bush[:1]])), pen='g_pen', pressure=0.4, taper=(0, 0), seed=39700 + k)
         n += 1
     return n
 

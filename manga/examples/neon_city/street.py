@@ -155,3 +155,19 @@ FGR_RIMS = [[(1542, 660), (1920, 860)], [(1542, 662), (1536, 1080)], [(1542, 780
             [(1710, 620), (1806, 620)], [(1710, 621), (1710, 712)], [(1832, 556), (1920, 556)],
             [(1832, 557), (1832, 720)]]
 FGR_SEAMS = [[(1585, 700), (1590, 800)], [(1780, 820), (1788, 1080)], [(1870, 850), (1876, 1080)]]
+
+# round 5: the two left awnings drawn from hand shapes (the colour-found ones had ragged, scalloped tops);
+# (back edge, front edge) as two point pairs; the valance hangs below the front edge
+HAND_AWNINGS = [([(291, 764), (398, 767)], [(298, 816), (404, 830)]),
+                ([(592, 708), (688, 669)], [(606, 752), (690, 724)])]
+AWNINGS = [b for b in AWNINGS if b not in ((296, 766, 397, 827), (601, 675, 735, 771))]
+# shop fronts on the left street level: (box, mullion xs) - the glass is paper, the goods inside a light tone
+SHOPFRONTS = [((392, 800, 642, 905), [440, 492, 545, 596]),
+              ((300, 828, 392, 905), [345])]
+# re-read at 3x (round 5): the shop window is narrower, with three mullions; the plants are bigger
+SHOPFRONTS = [((433, 800, 566, 884), [470, 500, 531]),
+              ((297, 822, 398, 905), [])]
+PLANTS = [((428, 864), 20, [(414, 880), (444, 880), (440, 904), (418, 904)]),
+          ((612, 826), 16, [(602, 838), (624, 838), (621, 852), (605, 852)]),
+          ((632, 805), 14, [(623, 816), (643, 816), (641, 831), (625, 831)]),
+          ((318, 877), 17, [(306, 890), (330, 890), (327, 905), (309, 905)])]

@@ -70,5 +70,10 @@ Round 4:
   a dark upright inside it; lit patches in the glow down the street are skipped.
 - The left block's roof railing, lighter than the near ones.
 
-Still weak: the plants are simple; the small far signs between the towers are lost in the glow; the shop level on
-the left is still a patchy mix of tones.
+Round 5:
+- The two left awnings drawn from hand shapes (back edge, front edge, a valance with a scalloped hem) instead of
+  the colour-found blobs with ragged tops.
+- Left shop fronts re-read at 3x: a window frame with three mullions, the glass read by its brightest channel.
+- Potted plants re-read (bigger) and drawn as a lumpy dark mass with lit leaf clumps on top and a G-pen edge.
+
+Still weak: the small far signs between the towers are lost in the glow.
