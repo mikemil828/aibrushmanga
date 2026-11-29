@@ -68,3 +68,12 @@ def crosswalk_stripes():
             out.append([(x0, y), (x1, y + slope * (x1 - x0)), (x1, y + w + slope * (x1 - x0)), (x0, y + w)])
             y += period
     return out
+
+# awnings: boxes (x0, y0, x1, y1) that hold one awning; its shape is the red/green colour inside the box
+AWNINGS = [(761, 604, 817, 650), (1286, 698, 1347, 767), (1324, 757, 1510, 824), (296, 766, 397, 827),
+           (1242, 631, 1307, 695), (601, 675, 735, 771)]
+# potted plants: foliage centre and radius, pot quad
+PLANTS = [((428, 866), 15, [(416, 879), (442, 879), (438, 904), (420, 904)]),
+          ((611, 824), 15, [(602, 835), (624, 835), (621, 851), (605, 851)]),
+          ((632, 803), 13, [(624, 813), (642, 813), (640, 830), (626, 830)]),
+          ((318, 874), 12, [(308, 884), (330, 884), (327, 900), (311, 900)])]

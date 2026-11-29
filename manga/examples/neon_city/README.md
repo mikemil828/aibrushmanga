@@ -23,6 +23,14 @@ What it shows:
   streaks, white over dark and hairline ink over light (`city.rain`); stars from the sky's local maxima
   (`city.stars`).
 
-Weak spots after round 1: the lit shop fronts at street level are a patchy mix of paper and tone; the reference's
-dense starfield and Milky Way come out sparse; the far street toward the vanishing point is mostly paper; the
-black on the right tower top keeps the reference's ragged shapes; umbrellas are small and simple.
+Round 2 (weak spots):
+- Faces whose cut tone came out solid become black bounded by their ruled edges, so the black is straight instead
+  of following the reference's streaks (the right tower top).
+- Shop fronts at street level get their own three steps (paper, light, mid) instead of the face's cut tone.
+- Awnings found by colour inside hand boxes and drawn as striped canvas with a G-pen edge; potted plants drawn.
+- The near wet road in two values from the brightest channel smeared downward, so the neon reflections stand as
+  light vertical streaks in the dark road.
+- A denser starfield (lower contrast threshold, smaller dots); umbrellas drawn a little larger than in the reference.
+
+Still weak: the taxi's reflection is a black blob; the plants are simple discs; the far street toward the
+vanishing point stays mostly paper; the foreground buildings' black edges keep some of the reference's raggedness.

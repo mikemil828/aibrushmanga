@@ -68,6 +68,7 @@ def steps(Lb):
 back, far, signs, tubes, lit, road, fg = (Z[k] for k in ('back', 'far', 'signs', 'tubes', 'lit', 'road', 'fg'))
 sign_lab, n_signs = nd.label(signs)
 build = ~back & ~road & ~fg            # building faces, shop fronts, poles: everything between sky and street
+shops = nd.binary_closing(lit, iterations=6) & build & (YY > 520) & ~signs & (np.abs(XX - VP[0]) > 120)
 
 
 def rpoly(pts):
@@ -90,24 +91,39 @@ def level_map():
     """The panel's tone levels and its solid black, both in reference px."""
     lv = np.zeros((RH, RW), np.float32)
     # sky: a soft gradation, not steps
-    Ls = nd.gaussian_filter(L, 5)
+    Ls = nd.gaussian_filter(L, 3)
     sky = back & ~far
-    lv[sky] = np.clip(0.86 - 1.45 * Ls, 0.14, 0.7)[sky]
+    lv[sky] = np.clip(0.9 - 1.6 * Ls, 0.1, 0.72)[sky]
     # far city: flat, a step darker than the sky round it; its lit windows paper
     lv[far] = 0.62
     # buildings and shops: tone cut area by area between the ruled lines (one stock tone per face, a shadow tone
     # and scratched highlights inside it); tone thins near a light source
     lb = trace.area_tones(1 - L, barrier(), stock=STOCK, shade=0.14, light=0.3, min_area=60, blur=1.5)
+    # a face whose cut tone came out solid (median darker than the black line) is black, bounded by its ruled
+    # edges, so it comes out straight instead of following the reference's streaks
+    bblk = smooth((lb > 0.95) & build & ~LATTICE_BOX, 1.0)
+    lb = np.where(lb > 0.95, 0.84, lb)
     gl = city.glow(signs | (lit & (nd.gaussian_filter(L, 2) > 0.7)), 14)
     lb = lb * (1 - 0.55 * gl)
     lv[build] = lb[build]
     # the warm glow down the street: paper toward the vanishing point
     d = np.hypot((XX - VP[0]) / 1.0, (YY - VP[1]) / 0.7)
-    lv *= (0.2 + 0.8 * np.clip((d - 25) / 150, 0, 1) ** 0.6) * (build | road) + (~(build | road))
+    lv *= (0.45 + 0.55 * np.clip((d - 25) / 130, 0, 1) ** 0.6) * (build | road) + (~(build | road))
+    # shop fronts at street level: a lit room behind glass reads as paper with its contents in light tone; the
+    # face's cut tone would turn it into patches
+    Lsh = nd.gaussian_filter(L, 1.5)
+    lv[shops] = np.select([Lsh > 0.55, Lsh > 0.38, Lsh > 0.22], [0.0, 0.14, 0.3], 0.52)[shops]
     # road: smeared downward, so reflections stand as vertical streaks; wet asphalt reads darker than its value
     Lv = nd.gaussian_filter(L, (9, 1.3))
     lr = np.where(steps(Lv) > 0, np.minimum(steps(Lv) + 0.14, 0.82), 0)
-    lv[road] = lr[road] * (0.2 + 0.8 * np.clip((d[road] - 20) / 110, 0, 1) ** 0.6)
+    lv[road] = lr[road] * (0.35 + 0.65 * np.clip((d[road] - 20) / 110, 0, 1) ** 0.6)
+    # near the viewer the wet road is dark and the neon reflections stand in it as light vertical streaks:
+    # two values only, so the streaks read as streaks and not as a grey wash
+    # (the neon colours are saturated, so their brightest channel finds them better than lightness)
+    Lst = nd.gaussian_filter(ref.max(2), (14, 1.4))
+    near = road & (YY > 700) & ~stripes
+    streak = near & (Lst > 0.52)
+    lv[near] = np.select([Lst[near] > 0.68, Lst[near] > 0.52, Lst[near] > 0.36], [0.0, 0.14, 0.5], 0.8)
     # the crosswalk stripes are paper
     lv[stripes] = 0
     # foreground buildings: dark, few steps
@@ -126,8 +142,11 @@ def level_map():
     area = nd.sum(blk, lab, np.arange(1, n + 1))
     keep = np.zeros(n + 1, bool); keep[1:] = area >= 250          # no black specks: those stay dark tone
     # black bands on a building face are cut straight: the reference's rain streaks would leave drips
-    blk = nd.binary_opening(keep[lab], structure=np.ones((1, 21), bool)) & ~fg & ~LATTICE_BOX
-    fgb = smooth(fg & (nd.gaussian_filter(L, 4) < 0.11) & ~lit, 3.0) & fg
+    blk = bblk & ~shops & ~win & ~signs
+    # the road: black from the downward-smeared value, so the reflections cut through it as vertical streaks
+    blk |= road & ~stripes & (Lst < 0.2) & (d > 150) & ~streak
+    fgb = fg & (nd.gaussian_filter(L, 6) < 0.17) & ~win
+    fgb = nd.binary_opening(nd.binary_fill_holes(fgb) & ~win, iterations=4) & fg
     blk |= fgb
     lv[blk] = 0.8
     return lv, blk
@@ -207,9 +226,9 @@ def base(sh):
 def sky(sh):
     sk = back & ~far
     rng = np.random.default_rng(5)
-    st = city.stars(L, sk & ~nd.binary_dilation(signs, iterations=6), min_contrast=0.1, max_n=700)
+    st = city.stars(L, sk & ~nd.binary_dilation(signs, iterations=6), min_contrast=0.045, size=4, max_n=2600)
     for k, (x, y, b) in enumerate(st):
-        r = 0.18 + min(b, 0.6) * 0.9
+        r = 0.08 + min(b, 0.6) * 1.0
         px, py = P(x, y)
         sh.stroke([(px, py)], pen='white', pressure=min(1, r), mode='white', seed=20000 + k)
         if b > 0.38 and k < 25:
@@ -380,6 +399,9 @@ def umbrellas(sh):
         sh.fill(upm(m))
         n += 1
     for k, (xl, yr, xr, yt) in enumerate(st.UMBRELLAS):
+        # drawn a little larger than the reference's (they read as dots otherwise), grown about the shaft top
+        c = (xl + xr) / 2
+        xl, xr, yt = c + (xl - c) * 1.25, c + (xr - c) * 1.25, yr + (yt - yr) * 1.3
         w, h = xr - xl, yr - yt
         xc = (xl + xr) / 2
         top = [(xl, yr), (xl + 0.12 * w, yt + 0.4 * h), (xc, yt), (xr - 0.12 * w, yt + 0.4 * h), (xr, yr)]
@@ -439,6 +461,48 @@ def railings(sh):
     return n
 
 
+def shopdetail(sh):
+    """Awnings (their shape from the reference's colour, drawn as striped canvas) and potted plants."""
+    Rb, Gb, Bb = (nd.gaussian_filter(ref[..., i], 1.5) for i in range(3))
+    red = (Rb > 0.55) & (Gb < 0.42) & (Bb < 0.35) & (Rb - Gb > 0.3)
+    green = (Gb > Rb + 0.08) & (Gb > Bb + 0.02) & (Gb > 0.25)
+    n = 0
+    for k, (x0, y0, x1, y1) in enumerate(st.AWNINGS):
+        m = np.zeros((RH, RW), bool)
+        m[y0:y1, x0:x1] = (red | green)[y0:y1, x0:x1]
+        m = nd.binary_fill_holes(nd.binary_closing(nd.binary_opening(m, iterations=1), iterations=3))
+        m = smooth(m, 1.2) & ~signs
+        if m.sum() < 100:
+            continue
+        pm = upm(m)
+        sh.fill(pm, mode='white')
+        tone(sh, pm, level=0.42, lpi=34, kind='line', angle=0)          # the canvas stripes
+        f = up(nd.gaussian_filter(m.astype(np.float32), 0.8))
+        for Pl in geom.outlines(f, 0.5, 20):
+            Q = geom.simplify(Pl, 1.0)
+            sh.stroke([tuple(p[:2]) for p in Q], pen='g_pen', pressure=0.45, taper=(0.3, 0.3), seed=39000 + n)
+            n += 1
+    rng = np.random.default_rng(41)
+    for k, ((cx, cy), r, pot) in enumerate(st.PLANTS):
+        sh.fill(FR.poly(pot, smooth=0), mode='white')
+        tone(sh, FR.poly(pot, smooth=0), level=0.66, lpi=LPI)
+        FR.line(sh, pot + pot[:1], pen='maru', pressure=0.5, taper=(0, 0), seed=39500 + k)
+        th = np.linspace(0, 2 * np.pi, 60)
+        rr = r * (1 + 0.1 * np.abs(np.sin(5.5 * th + k)))
+        bush = np.c_[cx + rr * np.cos(th), cy + 0.85 * rr * np.sin(th)]
+        bm = FR.poly(bush, smooth=0)
+        sh.fill(bm, mode='white')
+        tone(sh, bm, level=0.3, lpi=LPI)
+        FR.line(sh, bush.tolist() + bush[:1].tolist(), pen='maru', pressure=0.55, taper=(0, 0), seed=39600 + k)
+        for j in range(5):                                  # leaf clusters: small lit arcs
+            a = rng.uniform(0, 2 * np.pi); q = rng.uniform(0.2, 0.7) * r
+            px, py = cx + q * np.cos(a), cy + q * np.sin(a) * 0.85
+            arc = [(px - 4, py + 1), (px, py - 3), (px + 4, py + 1)]
+            FR.line(sh, arc, pen='maru', pressure=0.35, seed=39700 + 10 * k + j)
+        n += 1
+    return n
+
+
 def ruled(sh):
     bld = build | fg
     near = [s for s in segments() if fg[int((s[1] + s[3]) / 2), int((s[0] + s[2]) / 2)]]
@@ -487,6 +551,8 @@ def draw(sh, parts=('base', 'sky', 'neon', 'ruled', 'cross', 'wires', 'furniture
             out['neon'] = neon(sh)
         if 'ruled' in parts:
             out['ruled'] = ruled(sh)
+        if 'ruled' in parts:
+            out['shops'] = shopdetail(sh)
         if 'cross' in parts:
             out['cross'] = crosswalks(sh)
         if 'railings' in parts:
