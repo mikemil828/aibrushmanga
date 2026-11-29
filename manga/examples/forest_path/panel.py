@@ -60,19 +60,25 @@ def rpoly(pts):
 BLACK = 0.08          # reference lightness below which a place is truly black (the darkest ~5 % of the image)
 
 
-def dark(sh, mask, kind='dot', angle=45.0):
+def dark(sh, mask, kind='dot', angle=45.0, light=None, floor=None):
     """A dark area, honest to the reference: solid black only where the reference is black; elsewhere a dark
     tone whose level follows the reference's value continuously (0.58 at L 0.24, near solid at BLACK) and is
-    blurred over a few px, so the tone darkens into the black the way gradation tone does, with no hard step."""
+    blurred over a few px, so the tone darkens into the black the way gradation tone does, with no hard step.
+    light=(L1, level1) extends the ramp up to lighter places (e.g. shaded moss: 0.36 at L 0.40); floor is a
+    minimum level map (the foreground corners kept dark)."""
     Ld = nd.gaussian_filter(L, 2.5)
     m = np.asarray(mask, bool)
     blk = smooth(m & (Ld < BLACK - 0.015), 2.0) & m
-    t = np.clip((0.24 - Ld) / (0.24 - BLACK), 0, 1)
-    lv = 0.58 + 0.38 * t ** 0.9
+    xs, ys = [BLACK, 0.24], [0.96, 0.58]
+    if light:
+        xs.append(light[0]); ys.append(light[1])
+    lv = np.interp(Ld, xs, ys)
+    if floor is not None:
+        lv = np.maximum(lv, floor)
     lv = np.where(blk, 1.0, lv)
     w = nd.gaussian_filter(m.astype(np.float32), 5.0)
-    lv = nd.gaussian_filter(np.where(m, lv, 0) .astype(np.float32), 5.0) / np.maximum(w, 1e-3)
-    lv = np.clip(lv, 0.5, 0.97)
+    lv = nd.gaussian_filter(np.where(m, lv, 0).astype(np.float32), 5.0) / np.maximum(w, 1e-3)
+    lv = np.clip(lv, ys[-1] - 0.05, 0.97)
     rest = m & ~blk
     sh.fill(upm(rest), mode='white')
     lay(sh, rest, lv, kind=kind, angle=angle)
@@ -196,7 +202,8 @@ def trunk(sh, name, t):
         sh.fill(pm_, mode='white')
         tone(sh, upm(lit), level=0.16, lpi=LPI * 0.8, kind='line', angle=0)   # sunlit bark: a vertical grain
         dark(sh, shadow, kind='line', angle=0)        # bark: a vertical line screen, so trunks part from the dotted forest
-        sh.fill(upm(fl_w), mode='white')
+        sh.fill(upm(fl_w & ~streak_field(m)), mode='white')
+        sun_streaks(sh, m)
         fb = nd.gaussian_filter(fl_b.astype(np.float32), 1.5)     # soft-edged, not a black cut-out (not black in the ref)
         lay(sh, lit & (fb > 0.08), np.clip(0.15 + 0.6 * fb, 0, 0.75), kind='line', angle=0)
         bark_lines(sh, t, upm(lit), rng)
@@ -210,6 +217,47 @@ def trunk(sh, name, t):
         tone(sh, pm_, level=0.22 * fade, lpi=LPI)
         tone(sh, upm(shadow), level=0.62 * fade, lpi=LPI)
         prep.ink_outline(sh, pm_, pen='maru', pressure=(0.25, 0.55), seed=300 + len(name))
+
+
+def streak_field(m):
+    """The sun flecks on a near trunk's bark: warm spots clearly lighter than the bark around them."""
+    Lf = nd.gaussian_filter(L, 1.0)
+    fl = nd.binary_erosion(m, iterations=3) & (Lf > nd.gaussian_filter(L, 8) + 0.07) & (R_ > B_ + 0.05)
+    return nd.binary_opening(fl, iterations=1)
+
+
+def sun_streaks(sh, m):
+    """Sun flecks drawn as the reference paints them: pointed streaks, each a lens laid along the fleck's own
+    long axis (a little longer than the fleck, so it reads as a stroke of light, not a spot). The few big
+    patches (where a whole stretch of bark is in sun) are scraped as their smoothed shape."""
+    fl = streak_field(m)
+    lab, n = nd.label(fl)
+    for i, sl in enumerate(nd.find_objects(lab), 1):
+        ys, xs = np.nonzero(lab[sl] == i)
+        if len(xs) < 5:
+            continue
+        ys = ys + sl[0].start; xs = xs + sl[1].start
+        if len(xs) > 500:
+            big = nd.gaussian_filter((lab == i).astype(np.float32), 1.5) > 0.5
+            sh.fill(upm(big & m), mode='white')
+            continue
+        c = np.array([xs.mean(), ys.mean()])
+        w, v = np.linalg.eigh(np.cov(np.c_[xs, ys].T) + np.eye(2) * 0.25)
+        ax = v[:, 1]
+        if ax[1] < 0:
+            ax = -ax                                        # point down the trunk
+        half = 2.2 * np.sqrt(w[1]) * 1.15
+        wid = max(1.0, 1.9 * np.sqrt(w[0]))
+        if w[1] < 4 * w[0]:                                 # a round fleck: lay it along the flecks' usual slant
+            ax = np.array([np.cos(np.radians(60)), np.sin(np.radians(60))])
+            wid = max(1.0, 1.4 * np.sqrt(w[0]))
+        half = max(half, 2.6 * wid)
+        u = np.linspace(-1, 1, 14)
+        prof = wid * np.clip(1 - u ** 2, 0, None) ** 0.7 * (1.15 - 0.3 * u)   # fatter at the top, a point below
+        nr = np.array([-ax[1], ax[0]])
+        cen = c[None] + ax[None] * (u * half)[:, None]
+        poly = np.vstack([cen + nr * prof[:, None], (cen - nr * prof[:, None])[::-1]])
+        sh.fill(rpoly(poly), mode='white')
 
 
 def bark_lines(sh, t, visible, rng):
@@ -439,9 +487,10 @@ def ground(sh):
     dark_m = smooth(g & (Lg < 0.19), 5) & g & ~lit
     dark_m |= g & ~lit & smooth((YY > 900) & ((XX < 600) | (XX > 1400)), 14)    # the foreground corners: dark, no camouflage
     shade = g & ~lit & ~dark_m
-    # lit moss stays paper; the shade is one tone, its edge a row of moss clumps, not a smooth line
-    tone(sh, upm(shade), level=0.42, lpi=LPI)
-    dark(sh, dark_m)
+    # lit moss stays paper; the shade one tone that deepens with the reference into the dark foreground
+    # (no flat steps: those read as camouflage blobs), its edge against the lit moss a row of clumps
+    cf = nd.gaussian_filter(((YY > 900) & ((XX < 600) | (XX > 1400))).astype(np.float32), 25) * 0.78
+    dark(sh, shade | dark_m, light=(0.40, 0.38), floor=cf)
     rng = np.random.default_rng(34)
     # dappled shade on the sunlit moss: a light tone, clumpy edged, from the reference's darker greens
     L2 = nd.gaussian_filter(L, 2.5)
@@ -628,7 +677,8 @@ FERNS = [
 ]
 
 
-def frond(sh, rachis, plen, lit=0.8, seed=0, angle=64, width=0.36, gap=1.25, shade_level=0.5, oval=False, start=0.10):
+def frond(sh, rachis, plen, lit=0.8, seed=0, angle=64, width=0.36, gap=1.1, shade_level=0.5, oval=False, start=0.10,
+          under=0.3):
     """One fern frond. Pinnae alternate along the rachis, lance-shaped, angled `angle` degrees off the rachis
     toward the tip and curving forward, longest a third of the way up, with a gap between neighbours.
     The base part (1 - lit of the length) is in shade: tone, no midrib."""
@@ -667,6 +717,11 @@ def frond(sh, rachis, plen, lit=0.8, seed=0, angle=64, width=0.36, gap=1.25, sha
             sh.fill(pp, mode='white')
             if not litp:
                 tone(sh, pp, level=shade_level, lpi=LPI)
+            elif under and l > 12:
+                # the underside half of a lit pinna in shadow (the reference's two-tone leaflets)
+                lo = 1 if (nrm[:, 1] * hw).sum() > 0 else -1
+                half = np.vstack([cen + lo * nrm * hw[:, None], cen[::-1]])
+                tone(sh, rpoly(half), level=under, lpi=LPI)
             sh.stroke(pp + pp[:1], pen='maru', pressure=0.3 if litp else 0.22, taper=(0, 0), seed=seed * 100 + k)
             if litp and l > 18:
                 FR.line(sh, cen[1:9], pen='maru', pressure=0.14, taper=(0.3, 1.0), seed=seed * 100 + 50 + k)
@@ -681,7 +736,21 @@ PLANTS = [dict(r=[(1535, 975), (1540, 1010), (1546, 1050), (1550, 1088)], plen=7
           dict(r=[(612, 722), (604, 755), (596, 790), (592, 812)], plen=34, seed=14)]
 
 
+# ferns and plants in shadow behind the lit ones (dark green over the black in the reference): tone only
+FERNS_BACK = [dict(r=[(0, 960), (40, 990), (80, 1030), (110, 1085)], plen=40, seed=21),
+              dict(r=[(360, 1000), (320, 1030), (290, 1060), (280, 1085)], plen=34, seed=22),
+              dict(r=[(1920, 880), (1890, 940), (1870, 1000), (1860, 1085)], plen=55, seed=23),
+              dict(r=[(1600, 990), (1660, 1020), (1710, 1060), (1730, 1085)], plen=40, seed=24)]
+PLANTS_BACK = [dict(r=[(640, 1000), (600, 1030), (570, 1060), (560, 1085)], plen=40, seed=25),
+               dict(r=[(1840, 770), (1870, 820), (1890, 870)], plen=30, seed=26)]
+
+
 def ferns(sh):
+    for f in FERNS_BACK:
+        frond(sh, f['r'], f['plen'] * 1.2, 0.0, f['seed'], shade_level=0.55)
+    for p in PLANTS_BACK:
+        frond(sh, p['r'], p['plen'], 0.0, p['seed'], angle=72, width=0.48, gap=1.5, oval=True, start=0.2,
+              shade_level=0.55)
     for f in FERNS:
         frond(sh, f['r'], f['plen'] * 1.2, f['lit'], f['seed'])
     for p in PLANTS:
