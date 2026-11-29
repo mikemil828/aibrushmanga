@@ -488,7 +488,13 @@ def mossy_bases():
 def ground(sh):
     base = mossy_bases()
     g = (Z['ground'] | base) & ~Z['path']
-    sh.fill(upm(Z['ground'] | base), mode='white')
+    # where the moss climbs a near trunk, its top 30 px is a cross-fade: the bark's line screen is kept and the
+    # moss's dot screen comes in over it, thin at the top and full below, so the two patterns don't meet at a cut
+    top = np.where(base.any(0), base.argmax(0), RH)
+    depth_b = YY - top[None, :]
+    fringe = base & Z['near'] & (depth_b < 30)
+    fade = np.clip(depth_b / 30.0, 0, 1)
+    sh.fill(upm((Z['ground'] | base) & ~fringe), mode='white')
     Lg = nd.gaussian_filter(L, 4.0)
     lit = smooth(g & (Lg > 0.40) & (G_ > R_ - 0.02), 7) & g
     lab, nl = nd.label(lit)
@@ -507,7 +513,8 @@ def ground(sh):
     # lit moss stays paper; the shade one tone that deepens with the reference into the dark foreground
     # (no flat steps: those read as camouflage blobs), its edge against the lit moss a row of clumps
     cf = nd.gaussian_filter(((YY > 900) & ((XX < 600) | (XX > 1400))).astype(np.float32), 25) * 0.78
-    dark(sh, shade | dark_m, light=(0.40, 0.38), floor=cf)
+    dark(sh, (shade | dark_m) & ~fringe, light=(0.40, 0.38), floor=cf)
+    lay(sh, fringe & (shade | dark_m), (np.interp(Lg, [BLACK, 0.24, 0.40], [0.9, 0.58, 0.38]) * fade ** 0.8))
     rng = np.random.default_rng(34)
     # dappled shade on the sunlit moss: a light tone, clumpy edged, from the reference's darker greens
     L2 = nd.gaussian_filter(L, 2.5)
