@@ -32,5 +32,15 @@ Round 2 (weak spots):
   light vertical streaks in the dark road.
 - A denser starfield (lower contrast threshold, smaller dots); umbrellas drawn a little larger than in the reference.
 
-Still weak: the taxi's reflection is a black blob; the plants are simple discs; the far street toward the
-vanishing point stays mostly paper; the foreground buildings' black edges keep some of the reference's raggedness.
+Round 3:
+- The end of the street drawn: a hand skyline of far towers (`street.TOWERS`) with their lit windows, dark at the
+  top and dissolving into the glow; lane and stop lines as dashes that lighten as they recede; a light tone on the
+  far road instead of blank paper.
+- Reflections: the taxi mirrored and shortened (x0.7) in vertical line tone with headlight streaks; the two
+  umbrellas on the crossing mirrored with the walkers' legs.
+- The near left building drawn from hand shapes (wall, roof housing, parapet band, roof deck), its lit rims and
+  panel seams scraped white, a heavy window frame and mullion, and a framed lightbox, instead of the colour
+  art's ragged black.
+
+Still weak: the near right building is still detected black with ragged edges (the same hand treatment as the
+left one would fix it); the plants are simple; the small far signs between the towers are lost in the glow.
