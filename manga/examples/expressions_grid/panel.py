@@ -32,10 +32,10 @@ from manga import Sheet, tone, trace, effects, face, tools
 from manga import prep as mprep
 import prep as ref
 
-# STYLE=cel (default, Michael's choice) keeps the colour art's layers: every shade in the reference becomes tone.
-# STYLE=manga draws as a manga inker does, learned from a published page: a mostly paper iris, the
+# STYLE=manga (default since 2026-11-29, Michael's choice: the published-manga look) draws as a manga inker does,
+# learned from a published page: a mostly paper iris, the
 # heaviest stroke on the upper lashes, skin left white, a white gap round the figure, one outline round it.
-STYLE = os.environ.get('STYLE', 'cel')
+STYLE = os.environ.get('STYLE', 'manga')
 EYES = STYLE
 
 t0 = time.time()

@@ -12,6 +12,26 @@ Requires Python 3.10+, NumPy, SciPy and Pillow.
 > go on top, as in `examples/pool_page/`. Figures drawn without a reference, from coordinates alone, come
 > out stiff and simplified, so they are not included as examples.
 
+## House style: the published-manga look
+
+Since 2026-11-29 the look to draw in is the one of published manga, and the references from now on are chosen
+to match it. When a reference is coloured art, translate it the way an inker does, don't convert every shade:
+
+- Weight in few places: one continuous outline round the figure, heavier than the inner lines; the upper lash
+  band the heaviest mark on the face; a few solid blacks, only where the reference is black.
+- Skin and light surfaces stay paper. Shading is left out except the shadow under the chin and the one the hair
+  casts, and a few flat tone values for form, with a drawn line or a gradual blend where tones meet.
+- Eyes: mostly paper iris with a dark gradient at the top, a small pupil, catch-light and sparkle dots
+  (`face.manga_iris`); the lower lid a few dashes (`face.lid_dashes`). The nose is one stroke.
+- A white gap (kuchinuki) separates the figure from a patterned background (`effects.halo`).
+- Hair is a light tone with long tapered strands that follow the flow.
+- Pure paper only where the reference is white; use the full contrast range (`manga.checks` measures it).
+
+The expressions-grid example draws this way by default (`STYLE=manga`; `STYLE=cel` gives the older colour-art
+look). Not built yet: hair as flow, a few flat tone values as a helper, and `tools.manner` (measure a sample's
+stroke length, width, direction and palette). Environment panels (forest, city) still carry the older
+tone-by-value look and will need a pass when new references arrive.
+
 ## Quick start
 
 ```python

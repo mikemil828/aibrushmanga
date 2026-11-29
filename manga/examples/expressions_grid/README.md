@@ -31,7 +31,7 @@ in `manga.tools`.
 
 ## Style
 
-The default is the colour art's layers (`STYLE=cel`), which Michael prefers. `STYLE=manga python3 panel.py` draws the way a manga inker does, learned by comparing against a published page:
+The default is the published-manga look (`STYLE=manga`, Michael's choice from 2026-11-29). It draws the way a manga inker does, learned by comparing against a published page; `STYLE=cel python3 panel.py` gives the older look that turns every shade of the colour art into tone:
 the iris is mostly paper (`face.manga_iris`: black under the lid, a fading tone, a small pupil, sparkle dots),
 the upper lash band is the heaviest stroke on the face, the lower lid is a few dashes (`face.lid_dashes`), skin
 stays white except under the chin and where the hair casts shadow, the nose is one short stroke, and one smooth
