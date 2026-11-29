@@ -237,34 +237,90 @@ def undergrowth(sh):
 
 # branches read off the reference (ref px), from the trunk out to the tip; drawn before the near trunks so each
 # trunk covers its branch's root
-BRANCHES = [
-    [(125, 125), (95, 85), (60, 50), (25, 25)], [(130, 95), (115, 50), (100, 0)],
-    [(140, 205), (175, 165), (210, 130), (240, 110)],
-    [(520, 110), (490, 75), (455, 40), (420, 0)], [(500, 100), (450, 80), (400, 65), (370, 55)],
-    [(585, 95), (640, 70), (720, 45), (800, 22), (850, 10)], [(595, 120), (650, 90), (705, 65), (760, 45)],
-    [(705, 150), (750, 100), (800, 60), (840, 40)], [(712, 185), (760, 150), (810, 125), (850, 112)],
-    [(1372, 140), (1330, 110), (1290, 80), (1245, 40), (1210, 10)],
-    [(1630, 160), (1590, 135), (1540, 110), (1490, 85), (1460, 75)],
-    [(1765, 205), (1805, 180), (1845, 150), (1880, 115), (1900, 95)],
-    [(1150, 105), (1115, 70), (1080, 45), (1045, 30)],
+BRANCHES = [   # (points from the trunk outward, ref px; parent trunk; half width at the base)
+    ([(125, 125), (95, 85), (60, 50), (25, 25)], 'T1', 7), ([(130, 95), (115, 50), (100, 0)], 'T1', 7),
+    ([(140, 205), (175, 165), (210, 130), (240, 110)], 'T1', 5),
+    ([(545, 110), (512, 72), (482, 36), (455, -5)], 'T3', 16),          # the fork: two limbs
+    ([(585, 105), (625, 70), (670, 35), (715, -5)], 'T3', 16),
+    ([(500, 100), (450, 80), (400, 65), (370, 55)], 'T3', 6),
+    ([(700, 160), (740, 115), (780, 80), (820, 55)], 'M1', 5),
+    ([(705, 195), (750, 165), (800, 140), (845, 125)], 'M1', 4),
+    ([(1372, 140), (1330, 110), (1290, 80), (1245, 40), (1210, 10)], 'D', 11),
+    ([(1630, 160), (1590, 135), (1540, 110), (1490, 85), (1460, 75)], 'E', 9),
+    ([(1765, 205), (1805, 180), (1845, 150), (1880, 115), (1900, 95)], 'F', 9),
+    ([(1150, 105), (1115, 70), (1080, 45), (1045, 30)], 'G', 7),
 ]
+TWIGS = [([(655, 45), (700, 38), (760, 34), (810, 40)], 3)]       # off the right limb
 
 
-def branches(sh):
-    for k, br in enumerate(BRANCHES):
-        C = geom.catmull(np.array(br, float), 8)
+def leaf(sh, c, axis, ln, lit, seed):
+    """One leaf (ref px): pointed oval along `axis`, paper with an outline when lit, mid tone in shade."""
+    ax = np.asarray(axis, float); ax = ax / (np.hypot(*ax) + 1e-9)
+    nrm = np.array([-ax[1], ax[0]])
+    uu = np.linspace(0, 1, 9)
+    cen = np.asarray(c, float)[None] + ax[None] * uu[:, None] * ln
+    hw = ln * 0.22 * np.sin(np.pi * uu) ** 0.8
+    poly = np.vstack([cen + nrm * hw[:, None], (cen - nrm * hw[:, None])[::-1]])
+    pp = rpoly(poly)
+    sh.fill(pp, mode='white')
+    if not lit:
+        tone(sh, pp, level=0.5, lpi=LPI)
+    sh.stroke(pp + pp[:1], pen='maru', pressure=0.3, taper=(0, 0), seed=seed)
+
+
+def branches(sh, parent):
+    """Branches drawn before the trunks: each starts inside its trunk, so the trunk's outline crosses the branch
+    where it grows out (it reads as attached), flares at the base, tapers out, and carries leaf clusters along
+    its outer half and at the tip, lit on top and shaded below."""
+    for k, (br, par, w0) in enumerate(BRANCHES):
+        if par != parent:
+            continue
+        rng = np.random.default_rng(170 + k)
+        limb(sh, br, w0, k, rng, leaves=True)
+        if par == 'T3':
+            for j, (tw, tw0) in enumerate(TWIGS if k == 4 else []):
+                limb(sh, tw, tw0, 40 + j, rng, inside=0)
+
+
+def limb(sh, br, w0, k, rng, leaves=True, inside=28):
+    if True:
+        br = np.array(br, float)
+        d0 = br[0] - br[1]; d0 /= np.hypot(*d0)
+        br = np.vstack([br[0] + d0 * inside, br]) if inside else br      # start deep inside the trunk
+        C = geom.catmull(br, 8)
         n = len(C)
         t = np.linspace(0, 1, n)
         nr = geom.normals(C)
-        hw = (6.5 * (1 - t) + 1.2 * t)[:, None]
+        hw = (w0 * (1 - t) ** 1.3 + 1.0 + 0.5 * w0 * np.clip(0.12 - t, 0, 1) / 0.12)[:, None]   # flare at the base
         poly = np.vstack([C + nr * hw, (C - nr * hw)[::-1]])
         pp = rpoly(poly)
         sh.fill(pp, mode='white')
         tone(sh, pp, level=0.82, lpi=LPI)
-        sh.stroke(pp + pp[:1], pen='maru', pressure=0.4, taper=(0, 0), seed=17000 + k)
-        # the lit upper edge of each branch
-        FR.line(sh, (C - nr * hw * 0.55)[2:-3], pen='white', mode='white', pressure=0.1, taper=(0.5, 1.5),
+        # outline the two sides only: no cap at the base, where the trunk covers it
+        FR.line(sh, (C + nr * hw)[1:], pen='maru', pressure=0.4, taper=(0, 0.8), seed=17000 + k)
+        FR.line(sh, (C - nr * hw)[1:], pen='maru', pressure=0.4, taper=(0, 0.8), seed=17050 + k)
+        FR.line(sh, (C - nr * hw * 0.55)[4:-3], pen='white', mode='white', pressure=0.1, taper=(0.5, 1.5),
                 seed=17100 + k)
+        # twigs and leaf clusters
+        L_ = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(C, axis=0).T))])
+        tot = L_[-1]
+        spots = ([tot] + list(rng.uniform(0.4, 0.95, 5) * tot)) if leaves else [tot]
+        for j, sp in enumerate(spots):
+            i = min(int(np.searchsorted(L_, sp)), n - 1)
+            base = C[i]
+            tang = C[min(i + 1, n - 1)] - C[max(i - 1, 0)]; tang /= np.hypot(*tang) + 1e-9
+            side = rng.choice([-1, 1])
+            tw = base + (tang * 0.6 + np.array([-tang[1], tang[0]]) * side * 0.8) * rng.uniform(10, 18)
+            if j:                                                   # a twig off the branch
+                FR.line(sh, [base, tw], pen='maru', pressure=0.3, taper=(0.2, 1.0), seed=17200 + 10 * k + j)
+            else:
+                tw = base
+            for m in range(int(rng.integers(8, 14))):
+                a = rng.uniform(-np.pi, np.pi)
+                ax = np.array([np.cos(a), np.sin(a) * 0.7 + 0.35])         # leaves hang a little
+                c = tw + rng.normal(0, 7.0, 2)
+                lit = (ax[1] < 0.3) and rng.random() < 0.75
+                leaf(sh, c, ax, rng.uniform(11, 18), lit, 17400 + 100 * k + 10 * j + m)
 
 
 def bushes(sh):
@@ -298,12 +354,13 @@ def bushes(sh):
 def all_trunks(sh, which=None):
     for name, t in trunks.TRUNKS.items():
         if t['depth'] == 'mid' and (which is None or name in which):
+            branches(sh, name)
             trunk(sh, name, t)
     bushes(sh)
     undergrowth(sh)
-    branches(sh)
     for name, t in trunks.TRUNKS.items():
         if t['depth'] == 'near' and (which is None or name in which):
+            branches(sh, name)
             trunk(sh, name, t)
 
 
