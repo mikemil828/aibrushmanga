@@ -117,27 +117,29 @@ strength, lines can come off the edge of their tone, and outlines traced in many
 
 | Module | What it does |
 |-|-|
-| `Sheet` | One ink-coverage buffer on paper. `stroke`, `fill` (solid black), `apply` (a precomputed layer), `clip` (panels, nestable), `png`. `mode='white'` turns any of these into white-out. |
+| `Sheet` | One ink-coverage buffer on paper. `stroke`, `fill` (solid black), `apply` (a precomputed layer), `clip` (panels, nestable), `png`. `mode='white'` turns any of these into white-out. `only(box)` makes the sheet work inside one box alone, for quick tries. |
 | `pens` | `g_pen` (thin at rest, flares under pressure), `saji`, `maru` (hairline), `brush` (rough edge, runs dry at the tail), `fineliner`, `marker`, `white`. Widths are in mm, and the entry and exit taper is automatic. Make your own with `Pen(...)` or `PENS['g_pen'].with_(max_mm=1.2)`. |
 | `hatch` | Hatching and cross-hatching driven by a darkness map. Layers add directions only where the tone gets darker. Lines are hand-length pen strokes with small gaps and overlaps. `field=` bends them along a direction map. |
 | `tone` | Screentone: `kind='dot'`, `'line'` or `'noise'` (sand). `level` is a number, an array, or a gradient tuple. The grid is fixed to the sheet, so pieces cut from the same tone line up. `lpi` is physical: 50–65 for print, 27–42 for screen-size drafts. `mode='white'` scratches tone away. |
 | `effects` | `focus_lines`, `speed_lines`, `flash`, `layout` (panel grid with manga gutters and slanted edges), `border`, `caption`, `halo`, `ink_visible` (a line inked only where it lies on a visible region, split into runs, stubs dropped; `geom.visible_runs` gives the runs). |
 | `prep` | Measuring a reference photo: `darkness` (lightness, or `mode='value'` so red and blue read as mid-tones), `orientation`, `ink_outline` (inks a shape's contour, heavier on the side away from the light), `xdog_lines` (contour guides for figures). |
 | `prep.ink_contour` | Inks chosen stretches of a shape's edge as hand-length strokes: a ridge where sky meets mountain, a cloud's lit underside, the top of a grove. `keep=` picks the stretches, `style=` varies pen and weight per stretch. |
-| `Frame` | A reference image placed on the page. `P`/`pts` map reference px to page px, `up`/`upm` scale arrays and masks, `lay` lays tone from reference-sized masks and levels, `poly`/`disc`/`line` draw hand-placed shapes given in reference px. |
+| `Frame` | A reference image placed on the page. `P`/`pts` map reference px to page px, `to_ref` and `page_box` map back and boxes across, `up`/`upm` scale arrays and masks, `lay` lays tone from reference-sized masks and levels, `poly`/`disc`/`line` draw hand-placed shapes given in reference px. |
 | `nature` | Drawn vegetation: `blade`, `edge_grass` (blades along a bank's edges, leaning outward), `tufts`, `seedlings` (plants in water, with reflections), `clump_edge` (a mask's edge made into a row of bumps: moss, bushes), `moss` (small bump marks, denser toward the shade), `scallops` (an outline drawn as small arcs). `depth(y)` sets size and density by distance. |
 | `water` | Still water: `calm_level` (line tone without streaks from things standing in it), `fill_under` (no halos around them), `mirror` (reflections), `ripples`. Use `angle=water.HORIZONTAL` for line tone. |
-| `tools` | Working aids: `gridcrop` (a reference crop with a labelled grid, for reading coordinates), `fragment` (draw one part on a clipped sheet in seconds), `compare` (drawn area beside the reference), `pin` (the page round a review comment pinned at x%, y%, beside the same area of the reference), `cut_parts` (what a panel edge or cut takes off a figure: a sawn-off finger shows up as a small loss from a big piece). `layers` (reference, drawing and masks side by side), `before_after` (a review round on one sheet), `strip` (one part of every figure in a grid), `probe` (colour and classes along a line), `keep` (save a script's masks when `DUMP` is set), `owners` (which stroke, fill or tone drew at a point, with the script line). |
+| `tools` | Working aids: `gridcrop` (a reference crop with a labelled grid, for reading coordinates), `fragment` (draw functions on a sheet that works only inside a box: exactly what the page has there, without drawing the rest), `quick` (one area of a whole drawing script, by page or reference box), `trio` (previous drawing, new drawing and reference cut to one reference box), `tiles` (drawing and reference cut into matching tiles), `compare` (drawn area beside the reference), `pin` (the page round a review comment pinned at x%, y%, beside the same area of the reference), `cut_parts` (what a panel edge or cut takes off a figure: a sawn-off finger shows up as a small loss from a big piece). `layers` (reference, drawing and masks side by side), `before_after` (a review round on one sheet), `strip` (one part of every figure in a grid), `probe` (colour and classes along a line), `keep` (save a script's masks when `DUMP` is set), `owners` (which stroke, fill or tone drew at a point, with the script line). |
 | `sketch` | The pencil layer: `Sheet.pencil` draws on it (shown in non-photo blue with `png(..., sketch=True)` or `'only'`, replay `--sketch on`; never in the page or print files), `Sheet.erase` rubs part of it out, `Sheet.clear_sketch` drops it. Construction helpers: `head` (Loomis construction in 3D: cranium ball with flat side planes, ears, jaw, centre and feature lines, from facing us to a full profile and looking up or down; returns the eye, brow, nose, mouth, chin, ear and jaw points for inking), `ellipse` (loose freehand laps), `line` (ruled guide), `curve` (gesture), `figure` (stick-and-bean body), `perspective` (horizon and rays from vanishing points). See `examples/pencil_sketch`. |
 | `face` | The parts an expression is made of: `brow` (a tapered solid shape; `ribbon_of` measures one from a mask), `iris` (cel layers, rim, streaks, pupil, catch-lights), `eye_white` (the lid's shadow), `open_mouth` (black inside, toned tongue with a darker core, paper teeth with shaded corners, one lip line), `blush` (slanted hatching), `blush_tone` (a graded tone that fades out at its edge), `gloom` (vertical line tone for dread), `sweat`, `closed_eye`, `closed_smile`. See `examples/expressions`. |
 | `replay` | `python -m manga.replay journal.jsonl --scale S --out file.png [--bw] [--until N]`, or `--dpi 600 [--fit letter] --bw` for a printer |
+| `build` | `python -m manga.build examples/x/panel.py --print 2` (or `--dpi 600 --fit letter`): runs the script with a new journal, swaps it in only when the run succeeds, then replays the print from it. Use it instead of running the script and the replay by hand, so the print always matches the drawing. |
+| `quick` | `python -m manga.quick examples/x/panel.py --ref-box x0 y0 x1 y1 --out try.png [--old panel.png]`: one area of the drawing, as the full build would draw it, in a fraction of the time; with `--old`, the previous drawing, the try and the reference side by side. |
 | `settings` | `python -m manga` shows the style settings in effect; see "Your own style settings" above. `tone(..., soft_mm=2)` gives one tone a soft edge |
 | `animate` | `python -m manga.animate journal.jsonl --out drawing.mp4 [--gif drawing.gif] [--seconds 20]`: a film of the page being drawn, replayed from its journal in drawing order. Needs ffmpeg. |
 
 ## Workflow that has worked
 
 Gathered from every example so far (pool page, rice field, both expression panels, the pencil bust and its
-six-angle sheet) and grouped by stage. The example a point came from is in brackets.
+six-angle sheet, the forest path) and grouped by stage. The example a point came from is in brackets.
 
 **Before drawing**
 
@@ -167,48 +169,71 @@ six-angle sheet) and grouped by stage. The example a point came from is in brack
 7. **Try detection without drawing.** `tools.run_until(script, marker)` returns the masks in seconds; print a line
    of stats per detection, and gate on context (an amber core with an eye white beside it) rather than colour.
    Where two zones meet, decide the owner by what lies beside it. [grid]
-8. **Look at the reference before closing a gap or cutting a panel.** A tidy fill can hide something real (the
+8. **Hand shapes beat colour for structure; local contrast beats thresholds for small things.** Colour could not
+   part dark trunks from dark canopy, nor find the light shafts: trunk rows and shafts read off `gridcrop` worked
+   every time. Small features (sun flecks on bark) are found by "lighter and warmer than their surroundings"
+   (`L > blur(L, 8) + 0.07`, `R > B`), not by a fixed lightness. [forest]
+9. **Look at the reference before closing a gap or cutting a panel.** A tidy fill can hide something real (the
    deck between her legs); `tools.cut_parts` shows what a panel edge saws off (the thumb). [pool]
 
 **Drawing**
 
-9. **Put the weight in a few places.** Black for the few things that should hold the eye (too much makes the
+10. **Put the weight in a few places.** Black for the few things that should hold the eye (too much makes the
    background jump forward); one continuous outline round the figure, heavier than inner lines; the upper lash
    band the heaviest mark on a face. Leave the colour art's shading out: skin stays white except the shadow under
    the chin and the one the hair casts; the nose is one stroke (`face.manga_iris`, `face.lid_dashes`, and
    `effects.halo` to cut a figure off a patterned background). An expression is brows, eyes and mouth, so check
    it at thumbnail size. [rice, pool, published page]
-10. **Draw, don't trace, anything made of many small things** (grass, thatch, hair strands): one tapered stroke
+11. **Draw, don't trace, anything made of many small things** (grass, thatch, hair strands): one tapered stroke
     each (`nature`), and watch the count. A brow is one stroke, thick to thin (`face.brow_stroke`). Gradients are
     graded tone (`face.blush_tone`), not bands. [rice, grid, expressions]
-11. **One visibility rule, for every part.** A part is drawn where its surface faces us (`facing(normal) > 0`) or
+12. **One visibility rule, for every part.** A part is drawn where its surface faces us (`facing(normal) > 0`) or
     stands clear of what is in front, and nothing of it past the outline of what hides it (the far eye stays
     inside the cheek; clip with an eroded face mask). Most bugs on the angles sheet were one part skipping this.
     [angles]
-12. **Lines along an outline: ink only the visible runs.** `effects.ink_visible(sh, pts, visible, margin=...)`
+13. **Lines along an outline: ink only the visible runs.** `effects.ink_visible(sh, pts, visible, margin=...)`
     splits a line where it leaves the region, drops stubs, and never bridges a gap. `margin > 0` lets a strand
     taper out just inside a shape instead of stopping dead at its edge; `margin < 0` is a tolerance band for an
     edge that follows another shape's border. [angles]
-13. **One owner per pixel; keep features as data.** When a helper draws a part, take its area out of the traced
+14. **One owner per pixel; keep features as data.** When a helper draws a part, take its area out of the traced
     passes, and lay every paper ring before any ink. Keep hand-drawn features as point lists, so an expression
     change is a switch, not a redraw. [expressions, pool]
 
 **Testing and review**
 
-14. **A test is cheap, the sheet is expensive.** Try each part with `tools.fragment`, or a few poses side by side
-    in a small script (seconds), with two or three variants; only what works there goes onto the sheet. [rice,
-    angles]
-15. **A fix to one instance can break another: look at all of them every round.** `tools.strip` (one part of
+15. **Where two tones or patterns meet, ink a line or blend them; never leave a bare cut.** Solid black only where
+    the reference is black (blurred lightness < 0.08); dark tone darkens continuously with the reference into it,
+    not in flat steps (`dark()` in the forest example: a level array, blurred a few px). Where a line screen meets
+    a dot screen (bark into moss), fade the second in over the first across a short band. Look hard at any mask
+    edge made by a clip, an offset or a level (`np.clip(h, 15, 90)` gave a moss band a ruled top): it reads as a
+    knife cut where the reference is soft or ragged. [forest]
+
+**Testing and review**
+
+16. **A test is cheap, the sheet is expensive.** Try each part with `tools.fragment`, or a few poses side by side
+    in a small script (seconds), with two or three variants; only what works there goes onto the sheet. For a
+    whole drawing script, `python -m manga.quick panel.py --ref-box ... --old panel.png` draws just that area,
+    exactly as the full build would, and puts it between the previous drawing and the reference. [rice, angles,
+    forest]
+17. **Start every review round with the whole drawing in tiles.** `tools.tiles(panel, ref, FR)` cuts drawing and
+    reference into matching tiles (3 x 2 for a wide panel); the weak areas show faster than on the full page.
+    [forest]
+18. **A fix to one instance can break another: look at all of them every round.** `tools.strip` (one part of
     every figure), `tools.boxes_of` + `tools.beside` (every detected piece beside the reference), the whole
     angles sheet plus close-ups. A pinned comment is usually one example of a class. [expressions, grid, angles]
-16. **Open a comment with the right tool.** `tools.pin` turns "68% from the left" into the area beside the
-    reference; `tools.triptych` adds the colour classes, so you see whether detection or drawing is wrong. When
-    the comment names a part ("the ears are in odd places"), ask `tools.owners(sh, [(x, y)])` which call drew
-    there before fixing that part: it was the hair's hem. `tools.layers` shows reference, drawing and masks side
-    by side (`tools.keep` + `DUMP=m.npz`). [pool, grid, expressions, angles]
-17. **Send `tools.before_after` with every round,** and review area by area at print size, writing the weak spots
-    down before calling it done. [pool, expressions]
-18. **Ask before a convention that changes the character's look.** A manga shorthand that sounds structural (a
+19. **Open a comment with the right tool.** `tools.pin` turns "68% from the left" into the area beside the
+    reference (with a `Frame`, `FR.to_ref` maps the pin to reference px); `tools.triptych` adds the colour
+    classes, so you see whether detection or drawing is wrong. When the comment names a part ("the ears are in
+    odd places"), ask `tools.owners(sh, [(x, y)])` which call drew there before fixing that part: it was the
+    hair's hem. `tools.layers` shows reference, drawing and masks side by side (`tools.keep` + `DUMP=m.npz`).
+    [pool, grid, expressions, angles]
+20. **Send a before/after with every round** (`tools.before_after`, or `tools.trio` for previous, new and
+    reference), and review area by area at print size, writing the weak spots down before calling it done.
+    [pool, expressions, forest]
+21. **Build the page and its print together.** `python -m manga.build panel.py --print 2` journals the drawing,
+    swaps the journal in only when the run succeeds, then replays the print from it. Running the script without
+    its journal, or rebuilding while a replay reads the journal, gave a stale print and a failed one. [forest]
+22. **Ask before a convention that changes the character's look.** A manga shorthand that sounds structural (a
     nose tip breaking the far cheek) changed her design and was reverted. Fix the underlying shape first; offer
     the stylistic exaggeration as a choice. [angles]
 

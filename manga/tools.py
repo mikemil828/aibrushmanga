@@ -8,6 +8,9 @@
     strip('panel.png', eye_boxes, cols=4)                                            # one part of every figure
     probe(P, 'ref.png', [(400, y) for y in range(360, 460, 3)])                      # can colour separate it?
     with owners(sh, [(1555, 640)]) as log: draw(sh)                                  # who drew this pixel?
+    quick('panel.py', ref_box=(700, 800, 1250, 1080), out='try.png')                 # one area, no full redraw
+    trio('old.png', 'panel.png', 'ref.png', FR, (700, 800, 1250, 1080), out='t.png')  # old | new | reference
+    tiles('panel.png', 'ref.png', FR, cols=3, rows=2, out='tile_{r}{c}.png')         # first look, area by area
 """
 import numpy as np
 from scipy import ndimage as nd
@@ -41,13 +44,13 @@ def gridcrop(img, box, step=50, scale=2, out=None, color=(255, 0, 0)):
 
 
 def fragment(draw, page_size, box, px_per_mm=8.0, out=None, zoom=1, seed=7):
-    """Run one or more drawing functions f(sheet) on a fresh sheet clipped to `box` (page px) and return the crop.
-    A few seconds instead of a whole page: try two or three variants of a part side by side before the sheet."""
+    """Run one or more drawing functions f(sheet) on a fresh sheet working only inside `box` (page px, see
+    Sheet.only) and return the crop: exactly what the whole page has there, without drawing the rest. Try two or
+    three variants of a part side by side before the sheet."""
     sh = Sheet(page_size[0], page_size[1], px_per_mm=px_per_mm, seed=seed)
-    x0, y0, x1, y1 = box
-    with sh.clip([(x0, y0), (x1, y0), (x1, y1), (x0, y1)]):
-        for f in (draw if isinstance(draw, (list, tuple)) else [draw]):
-            f(sh)
+    sh.only(box)          # works only inside the box (and adds no call, so default stroke seeds match the full page)
+    for f in (draw if isinstance(draw, (list, tuple)) else [draw]):
+        f(sh)
     c = sh.image().crop(box)
     if zoom != 1:
         c = c.resize((c.width * zoom, c.height * zoom), Image.LANCZOS)
@@ -388,3 +391,65 @@ class owners:
         return '\n'.join(f'pt {k} {self.pts[k]}: {kind} {what} at {where}' for k, kind, what, where in self.hits)
 
     __str__ = report
+
+
+# ---------------------------------------------------------------------------------- quick tries and review rounds
+def quick(script, box=None, ref_box=None, out=None, zoom=1, seed=None):
+    """Draw only one area of a drawing script, for trying a change in seconds instead of rebuilding the page.
+
+    The script must define draw(sh) and W, H (page px); PPM (px/mm) and FR (its Frame) are used when present,
+    and its own seed is read from `seed` or 7. Give the area as `box` (page px) or `ref_box` (reference px, needs
+    FR). The result is exactly what the full draw puts there (the sheet works only inside the box: tools.fragment
+    with Sheet.only), so it is fit for judging, but none of it is journaled. Imports the script from its own folder;
+    a second call in the same process reuses the import (reload the module to pick up edits, or run in a fresh
+    process: python -m manga.quick panel.py --ref-box 700 800 1250 1080 --out try.png)."""
+    import importlib.util, os, sys
+    script = os.path.abspath(script)
+    here, cwd = os.path.dirname(script), os.getcwd()
+    sys.path.insert(0, here); os.chdir(here)
+    try:
+        spec = importlib.util.spec_from_file_location('_quick_' + os.path.basename(script)[:-3], script)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        if box is None:
+            box = mod.FR.page_box(ref_box)
+        c = fragment(mod.draw, (mod.W, mod.H), box, px_per_mm=getattr(mod, 'PPM', 8.0), zoom=zoom,
+                     seed=7 if seed is None else seed)
+    finally:
+        os.chdir(cwd); sys.path.remove(here)
+    if out:
+        c.save(out)
+    return c
+
+
+def trio(old, new, ref, frame, ref_box, out=None, height=600, gap=10):
+    """The previous drawing | the new drawing | the reference, all cut to one reference-px box: the review sheet
+    for one fix. `frame` maps reference px to page px (a Frame)."""
+    pb = frame.page_box(ref_box)
+    ims = [_img(old).convert('RGB').crop(pb), _img(new).convert('RGB').crop(pb),
+           _img(ref).convert('RGB').crop(tuple(int(round(v)) for v in ref_box))]
+    ims = [i.resize((max(1, round(i.width * height / i.height)), height), Image.LANCZOS) for i in ims]
+    c = Image.new('RGB', (sum(i.width for i in ims) + gap * (len(ims) - 1), height), (255, 0, 0))
+    x = 0
+    for i in ims:
+        c.paste(i, (x, 0)); x += i.width + gap
+    if out:
+        c.save(out)
+    return c
+
+
+def tiles(drawn, ref, frame, cols=3, rows=2, out=None, height=700):
+    """The whole drawing and the reference cut into cols x rows matching tiles, each tile drawing | reference.
+    The first look of every review round: it finds the weak areas faster than the full page. `out` may hold
+    {r} and {c} (tile_{r}{c}.png) to save each tile. Returns the tiles row by row."""
+    res = []
+    for r in range(rows):
+        for c in range(cols):
+            rb = (frame.RW * c / cols, frame.RH * r / rows, frame.RW * (c + 1) / cols, frame.RH * (r + 1) / rows)
+            pb = frame.page_box(rb)
+            t = compare(drawn, ref, pb, tuple(int(round(v)) for v in rb), height=height)
+            if out:
+                t.save(out.format(r=r, c=c))
+            res.append(t)
+    return res
+

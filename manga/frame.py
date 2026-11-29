@@ -43,6 +43,15 @@ class Frame:
     def to_page(self, x, y):
         return self.P(x, y)
 
+    def to_ref(self, x, y):
+        """One page point -> reference point (the inverse of P), e.g. for a pinned review comment."""
+        return ((x - self.ox) / self.s, (y - self.oy) / self.s)
+
+    def page_box(self, box):
+        """A reference-px box (x0, y0, x1, y1) -> the same box in page px (ints)."""
+        (x0, y0), (x1, y1) = self.P(box[0], box[1]), self.P(box[2], box[3])
+        return (int(round(x0)), int(round(y0)), int(round(x1)), int(round(y1)))
+
     # ---- rasters
     def up(self, a):
         """A reference-sized float array scaled onto the page (zeros outside the frame)."""

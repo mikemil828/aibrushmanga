@@ -5,8 +5,9 @@ light shafts, mossy banks with roots, ferns, a path into a bright gap and a few 
 
 ```
 python3 manga/examples/forest_path/prep.py             # region map -> zones.npz (about 2 s)
-python3 manga/examples/forest_path/panel.py page.jsonl  # the panel -> panel.png + journal (about 60 s)
-python3 -m manga.replay manga/examples/forest_path/page.jsonl --scale 2 --out panel_x2.png
+python3 -m manga.build manga/examples/forest_path/panel.py --print 2   # panel.png + journal + panel_print.png
+python3 -m manga.quick manga/examples/forest_path/panel.py --ref-box 700 800 1250 1080 \
+    --old manga/examples/forest_path/panel.png --out try.png             # one area only, for a quick try
 ```
 
 `ref.png` (1920 x 1080) was created by the fork owner and is all rights reserved, not under the AGPL; see `REF-LICENSE.txt`.
