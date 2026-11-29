@@ -483,3 +483,82 @@ def test_animate_a_journal(tmp_path):
     frames = pick(np.arange(11.0), smalls, 11, even=0.5)
     assert frames == sorted(frames) and frames[0] == 0 and frames[-1] == 10
     assert len(set(frames)) > 6
+
+
+def test_clump_edge_grows_a_bumpy_rim_only_where_kept():
+    m = np.zeros((120, 160), bool); m[40:80, 40:120] = True
+    out = nature.clump_edge(m, np.random.default_rng(0), keep=lambda Q: Q[:, 1] < 50)
+    assert out[m].all()                                  # never eats into the shape
+    grown = out & ~m
+    assert grown.any()
+    assert grown[:40].sum() > 5 * grown[80:].sum()        # bumps along the kept (top) edge only
+
+
+def test_moss_marks_cluster_toward_the_edge_and_scallops_draw():
+    sh = Sheet(200, 120, px_per_mm=8)
+    m = np.zeros((120, 200), bool); m[20:100, 20:180] = True
+    shade = np.zeros_like(m); shade[:, 150:] = True
+    n = nature.moss(sh, m & ~shade, edge=shade, rng=np.random.default_rng(1), falloff=20)
+    assert n > 0
+    k = nature.scallops(Sheet(200, 120, px_per_mm=8), m, rng=np.random.default_rng(2))
+    assert k > 10
+
+
+def _scene(sh):
+    from manga.tone import tone
+    sh.stroke([(20, 20), (180, 80), (60, 140)], pen='g_pen', pressure=0.8)
+    sh.fill([(120, 20), (190, 20), (190, 70)])
+    tone(sh, [(10, 90), (110, 90), (110, 150), (10, 150)], level=0.4, lpi=40)
+    tone(sh, np.pad(np.ones((40, 60), bool), ((100, 20), (120, 20))), level=0.3, kind='noise')
+
+
+def test_only_window_draws_exactly_what_the_full_sheet_has_there():
+    full = Sheet(200, 160, px_per_mm=8, seed=3)
+    _scene(full)
+    box = (50, 40, 150, 130)
+    part = tools.fragment(_scene, (200, 160), box, seed=3)
+    a = np.asarray(full.image().crop(box), float)
+    b = np.asarray(part, float)
+    assert np.abs(a - b).max() < 2
+    win = Sheet(200, 160, px_per_mm=8, seed=3).only(box)
+    _scene(win)
+    outside = np.ones((160, 200), bool); outside[40:130, 50:150] = False
+    assert win.ink[outside].max() == 0, 'nothing is drawn outside the window'
+
+
+def test_frame_inverse_and_review_sheets(tmp_path):
+    from PIL import Image
+    fr = Frame((400, 300), (200, 150), (10, 20), 1.5)
+    x, y = fr.P(30, 40)
+    assert fr.to_ref(x, y) == pytest.approx((30, 40))
+    assert fr.page_box((0, 0, 100, 50)) == (10, 20, 160, 95)
+    page = Image.new('RGB', (400, 300), 'white'); ref = Image.new('RGB', (200, 150), 'green')
+    t = tools.trio(page, page, ref, fr, (20, 20, 120, 100), height=100)
+    assert t.height == 100 and t.width > 3 * 100
+    ts = tools.tiles(page, ref, fr, cols=3, rows=2, out=str(tmp_path / 't{r}{c}.png'), height=80)
+    assert len(ts) == 6 and (tmp_path / 't12.png').exists()
+
+
+def test_quick_and_build_run_a_drawing_script(tmp_path):
+    import subprocess, sys, os
+    script = tmp_path / 'tiny.py'
+    root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    script.write_text(f'''import sys
+sys.path.insert(0, {root!r})
+from manga import Sheet, Frame
+W, H, PPM = 200, 160, 8.0
+FR = Frame((W, H), (100, 80), (0, 0), 2.0)
+def draw(sh):
+    sh.stroke([(20, 20), (180, 140)], pen='g_pen', pressure=0.8)
+if __name__ == '__main__':
+    sh = Sheet(W, H, px_per_mm=PPM, journal=sys.argv[1] if len(sys.argv) > 1 else None, seed=7)
+    draw(sh)
+    sh.close()
+    sh.png('panel.png')
+''')
+    q = tools.quick(str(script), ref_box=(0, 0, 50, 40))
+    assert q.size == (100, 80) and np.asarray(q.convert('L')).min() < 100
+    from manga import build
+    out = build.build(str(script), scale=2)
+    assert os.path.exists(out) and (tmp_path / 'page.jsonl').exists() and (tmp_path / 'page.jsonl.d').is_dir()
+    assert not (tmp_path / 'page.jsonl.new').exists()

@@ -41,6 +41,7 @@ class Sheet:
         self.ink = np.zeros((self.H, self.W), np.float32)
         self.sketch = None                      # pencil layer, allocated on first use
         self._clips = []
+        self._win = None                        # only(box): work only inside this sheet-px box (quick tries)
         self._n = 0
         self._journal = None
         self._jdir = None
@@ -103,6 +104,12 @@ class Sheet:
         if m is None:
             return np.ones((self.H, self.W), np.float32)
         if isinstance(m, (list, tuple)):
+            if self._win is not None:                    # quick-try window: rasterise the polygon there alone
+                wx0, wy0, wx1, wy1 = self._win
+                out = np.zeros((self.H, self.W), np.float32)
+                k = self.k
+                out[wy0:wy1, wx0:wx1] = _poly_mask([(x - wx0 / k, y - wy0 / k) for x, y in m], wx1 - wx0, wy1 - wy0, k)
+                return out
             return _poly_mask(m, self.W, self.H, self.k)
         r = self.raster(m)
         if np.asarray(m).dtype == bool:
@@ -129,6 +136,17 @@ class Sheet:
         finally:
             self._clips.pop()
             self._log({'op': 'unclip'})
+
+    def only(self, box):
+        """Work only inside `box` (base px, x0, y0, x1, y1): strokes that miss it are skipped and tone and fills
+        are computed for it alone. For quick tries of one area (tools.fragment sets it); what lies outside the
+        box is not drawn, so don't save the page or its journal from such a sheet. only(None) lifts it."""
+        if box is None:
+            self._win = None
+        else:
+            x0, y0, x1, y1 = (int(round(v * self.k)) for v in box)
+            self._win = (max(x0, 0), max(y0, 0), min(x1, self.W), min(y1, self.H))
+        return self
 
     def _clip_region(self, x0, y0, x1, y1):
         if not self._clips:
@@ -208,6 +226,9 @@ class Sheet:
         H, W = cov.shape
         x1, y1 = x0 + W, y0 + H
         cx0, cy0, cx1, cy1 = max(x0, 0), max(y0, 0), min(x1, self.W), min(y1, self.H)
+        if self._win is not None:
+            wx0, wy0, wx1, wy1 = self._win
+            cx0, cy0, cx1, cy1 = max(cx0, wx0), max(cy0, wy0), min(cx1, wx1), min(cy1, wy1)
         if cx0 >= cx1 or cy0 >= cy1:
             return
         c = cov[cy0 - y0:cy1 - y0, cx0 - x0:cx1 - x0]
@@ -268,9 +289,15 @@ class Sheet:
         P[:, :2] *= k
         if len(P) == 1:                                  # a dot
             P = np.vstack([P, P + [0.01, 0, 0]])
+        r_max = 0.5 * pen.max_mm * ppm
+        if self._win is not None:                        # a stroke that misses the window: skip it
+            pad = r_max + pen.wobble_mm * ppm + 30 * k   # (the spline can bulge a little past its points)
+            wx0, wy0, wx1, wy1 = self._win
+            if (P[:, 0].max() + pad < wx0 or P[:, 0].min() - pad > wx1 or
+                    P[:, 1].max() + pad < wy0 or P[:, 1].min() - pad > wy1):
+                return
         if smooth and len(P) > 2:
             P = geom.catmull(P, per=10)
-        r_max = 0.5 * pen.max_mm * ppm
         step = float(np.clip(0.5 * max(r_max, 1.0), 0.75, 3.0))
         Q, s = geom.resample(P, step)
         if len(Q) < 2:

@@ -123,3 +123,95 @@ def seedlings(sh, blobs, depth, to_page=None, rng=None, seed=41, leaf_seed=900, 
                 sh.stroke(pts, pen='maru', pressure=0.35, taper=(0.3, 1.0), seed=reflection_seed + k)
                 k += 1
     return k
+
+
+def _outward(mask, Q, nrm):
+    """Flip normals so they point out of `mask`."""
+    H, W = mask.shape
+    p = Q + nrm * 2.0
+    xi = np.clip(p[:, 0].astype(int), 0, W - 1); yi = np.clip(p[:, 1].astype(int), 0, H - 1)
+    inside = mask[yi, xi]
+    return np.where(inside[:, None], -nrm, nrm)
+
+
+def scallops(sh, mask, to_page=None, rng=None, step=(5.0, 9.0), bulge=0.35, keep=None, skip=0.12, pen='maru',
+             pressure=0.3, min_len=20.0, seed=31000):
+    """A clumpy edge: the outline of `mask` drawn as a row of small arcs bulging outward, the way an inker draws
+    the edge of moss, a bush or a cloud instead of one smooth line. Each arc spans `step` px (random in range)
+    and bulges `bulge` x its span; `keep(points) -> bool` picks which stretches get arcs; `skip` leaves a few out
+    so the edge breathes. Coordinates are the mask's; `to_page` maps them. Returns the number of arcs."""
+    tp = to_page or _ident
+    rng = rng if rng is not None else np.random.default_rng(seed)
+    m = np.asarray(mask, bool)
+    f = nd.gaussian_filter(m.astype(np.float32), 1.0)
+    k = 0
+    for Pl in geom.outlines(f, 0.5, min_len):
+        Q = geom.resample(Pl, 1.0)[0]
+        if len(Q) < 4:
+            continue
+        nrm = _outward(m, Q, geom.normals(Q))
+        ok = keep(Q) if keep is not None else np.ones(len(Q), bool)
+        i = 0
+        while i < len(Q) - 2:
+            span = int(rng.uniform(*step))
+            j = min(i + span, len(Q) - 1)
+            if ok[i] and ok[j] and rng.random() > skip:
+                a, b = Q[i], Q[j]
+                mid = Q[(i + j) // 2] + nrm[(i + j) // 2] * bulge * np.hypot(*(b - a)) * rng.uniform(0.7, 1.2)
+                sh.stroke([tp(*a), tp(*mid), tp(*b)], pen=pen, pressure=pressure * rng.uniform(0.8, 1.15),
+                          taper=(0.3, 0.3), seed=seed + k)
+                k += 1
+            i = j
+    return k
+
+
+def moss(sh, mask, to_page=None, rng=None, edge=None, falloff=25.0, density=(0.0003, 0.004), size=(1.5, 3.2),
+         pen='maru', pressure=0.22, seed=32000):
+    """Moss texture over `mask`: small clumps of bumps (little arcs, convex up), sparse in the middle of a patch
+    and denser toward `edge` (a mask: the shade it turns into; default the patch's own outline), so the marks
+    model the form the way stippling does. density = (base, extra at the edge) per px. Returns the stroke count."""
+    tp = to_page or _ident
+    rng = rng if rng is not None else np.random.default_rng(seed)
+    m = np.asarray(mask, bool)
+    d = nd.distance_transform_edt(~edge) if edge is not None else nd.distance_transform_edt(m)
+    ys, xs = np.nonzero(m)
+    p = density[0] + density[1] * np.clip(1 - d[ys, xs] / falloff, 0, 1)
+    pick = rng.random(len(xs)) < p
+    k = 0
+    for x, y in zip(xs[pick], ys[pick]):
+        for _ in range(rng.integers(2, 5)):
+            r = rng.uniform(*size)
+            cx, cy = x + rng.normal(0, r * 1.2), y + rng.normal(0, r * 0.6)
+            sh.stroke([tp(cx - r, cy + r * 0.2), tp(cx, cy - r * 0.55), tp(cx + r, cy + r * 0.2)], pen=pen,
+                      pressure=pressure * rng.uniform(0.8, 1.2), taper=(0.3, 0.3), seed=seed + k)
+            k += 1
+    return k
+
+
+def clump_edge(mask, rng=None, step=(5.0, 9.0), radius=(2.5, 5.0), out=1.5, keep=None, seed=33000):
+    """`mask` with a clumpy edge: a disc on every few px of its outline, pushed a little outward, so the edge
+    becomes a row of bumps (moss, foliage, a bush). Lay the tone with the result and ink its outline (or use
+    `scallops` on it). keep(points) -> bool picks the stretches that get bumps. Returns the new mask."""
+    rng = rng if rng is not None else np.random.default_rng(seed)
+    m = np.asarray(mask, bool)
+    H, W = m.shape
+    out_m = m.copy()
+    f = nd.gaussian_filter(m.astype(np.float32), 1.0)
+    yy, xx = np.ogrid[:H, :W]
+    for Pl in geom.outlines(f, 0.5, 20.0):
+        Q = geom.resample(Pl, 1.0)[0]
+        if len(Q) < 4:
+            continue
+        nrm = _outward(m, Q, geom.normals(Q))
+        ok = keep(Q) if keep is not None else np.ones(len(Q), bool)
+        i = 0
+        while i < len(Q):
+            if ok[i]:
+                r = rng.uniform(*radius)
+                cx, cy = Q[i] + nrm[i] * (out + rng.uniform(-0.5, 0.8) * r * 0.4)
+                x0, x1 = int(max(cx - r - 1, 0)), int(min(cx + r + 2, W))
+                y0, y1 = int(max(cy - r - 1, 0)), int(min(cy + r + 2, H))
+                if x1 > x0 and y1 > y0:
+                    out_m[y0:y1, x0:x1] |= (xx[:, x0:x1] - cx) ** 2 + (yy[y0:y1] - cy) ** 2 <= r * r
+            i += int(rng.uniform(*step))
+    return out_m
