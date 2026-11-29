@@ -177,7 +177,22 @@ def level_map():
     lv[rpoly(st.LIGHTBOX)] = 0
     blk |= fgb
     lv[blk] = 0.8
+    # pure paper only where the reference is white (Michael, round 3): everything lighter than its surroundings
+    # but still coloured (the orange glow, lit rooms, a cream taxi roof) keeps at least a light tone, so the few
+    # white places (tubes, the brightest windows, the heart of the glow) stand out as the brightest things
+    lv = np.where(signs, lv, np.maximum(lv, paper_floor()))     # sign faces get their own tone in neon()
+    lv[stripes] = np.minimum(lv[stripes], 0.07)                  # stripes: the street's brightest marks
     return lv, blk
+
+
+def paper_floor():
+    """The least tone a place may carry, by the reference's lightness: 0 only where it is near white."""
+    Lb = nd.gaussian_filter(L, 1.5)
+    return np.select([Lb > PAPER, Lb > 0.76, Lb > 0.66, Lb > 0.56, Lb > 0.46], [0.0, 0.07, 0.12, 0.18, 0.26],
+                     0.34).astype(np.float32)
+
+
+PAPER = 0.86
 
 
 def windows(lb_):
@@ -388,32 +403,53 @@ def furniture(sh):
 
 
 def taxi(sh):
-    body = FR.poly(st.TAXI, smooth=4)
-    win = FR.poly(st.TAXI_WINDOWS, smooth=0)
+    """The taxi as a solid: three values by plane (lit tops, shaded side, dark glass), the planes' edges in a thin
+    pen inside one heavy outline, wheels sitting in arches, and the car's own shadow on the road under it."""
+    poly = lambda q, sm=0: FR.poly(q, smooth=sm)
+    body = poly(st.TAXI)
+    sh.fill(FR.poly([(826, 796), (950, 796), (954, 805), (822, 805)], smooth=6))        # shadow under the car
     sh.fill(body, mode='white')
-    tone(sh, body & ~win, level=0.62, lpi=LPI)
-    tone(sh, win, level=0.82, lpi=LPI)
-    # the roof and the bonnet catch the light: lighter tone
-    top = FR.poly([(847, 762), (860, 748), (910, 750), (927, 763), (948, 768), (957, 774), (921, 768), (905, 753),
-                   (866, 752), (857, 763), (826, 769)], smooth=0)
-    sh.fill(top & body, mode='white')
-    tone(sh, top & body, level=0.3, lpi=LPI)
-    FR.line(sh, st.TAXI_BELT, pen='maru', pressure=0.9, mode='white', taper=(0.2, 0.2))
+    tone(sh, body, level=0.7, lpi=LPI)                                                   # the side, in shade
+    # the chrome-and-paint band along the side catches the light: a lighter stripe across the doors
+    band = poly([(821, 781), (950, 785), (950, 791), (821, 788)]) & body
+    sh.fill(band, mode='white')
+    tone(sh, band, level=0.22, lpi=LPI)
+    for q, lv in ((st.TAXI_TRUNK, 0.1), (st.TAXI_HOOD, 0.1), (st.TAXI_ROOF_PLANE, 0.0),
+                  (st.TAXI_SIDE_GLASS, 1.0), (st.TAXI_WINDSHIELD, 1.0)):
+        m = poly(q) & body
+        sh.fill(m, mode='white')
+        if lv >= 1:
+            sh.fill(m)
+        elif lv:
+            tone(sh, m, level=lv, lpi=LPI)
+    # glass highlights: one diagonal streak in each pane
+    for k, (a, b) in enumerate((((858, 777), (864, 765)), ((882, 777), (888, 765)), ((903, 775), (910, 765)))):
+        sh.stroke([P(*a), P(*b)], pen='maru', pressure=0.9, mode='white', taper=(0.3, 0.3), smooth=False,
+                  seed=43000 + k)
+    # plane edges, thin
+    for k, q in enumerate((st.TAXI_TRUNK, st.TAXI_HOOD, st.TAXI_SIDE_GLASS, st.TAXI_WINDSHIELD)):
+        FR.line(sh, q + q[:1], pen='maru', pressure=0.35, taper=(0, 0), seed=43100 + k)
+    for k, (a, b) in enumerate(st.TAXI_PILLARS):
+        sh.stroke([P(*a), P(*b)], pen='maru', pressure=0.7, taper=(0, 0), smooth=False, seed=43200 + k)
+    FR.line(sh, st.TAXI_BELT, pen='maru', pressure=0.8, mode='white', taper=(0.3, 0.3), seed=43300)    # chrome
+    FR.line(sh, [(875, 780), (876, 799)], pen='maru', pressure=0.35, seed=43310)                       # door seam
+    # the nose catches the shop light: a white rim down the front corner
+    FR.line(sh, [(953, 771), (956, 779), (953, 791)], pen='maru', pressure=0.8, mode='white', taper=(0.3, 0.3),
+            seed=43320)
     for k, (x, y, r) in enumerate(st.TAXI_WHEELS):
-        sh.fill(FR.disc((x, y), r))
+        sh.fill(FR.disc((x, y - 1), r + 1.6))                                            # the arch
         sh.fill(FR.disc((x, y), r * 0.45), mode='white')
-        tone(sh, FR.disc((x, y), r * 0.45), level=0.5, lpi=LPI)
+        tone(sh, FR.disc((x, y), r * 0.45), level=0.4, lpi=LPI)
+        sh.stroke([P(x - r * 0.25, y - r * 0.25)], pen='white', pressure=0.15, mode='white', seed=43400 + k)
     for x, y, r in st.TAXI_LIGHTS:
         sh.fill(FR.disc((x, y), r), mode='white')
-    x, y, r = st.TAXI_ROOF
-    sh.fill(FR.poly([(x - r, y + 2), (x - r * 0.8, y - r), (x + r * 0.8, y - r), (x + r, y + 2)], smooth=4),
-            mode='white')
-    FR.line(sh, [(x - r, y + 2), (x - r * 0.8, y - r), (x + r * 0.8, y - r), (x + r, y + 2)], pen='maru',
-            pressure=0.4)
+    x, y, r = st.TAXI_ROOF                                                               # the roof light
+    lamp = [(x - r, y + 3), (x - r * 0.7, y - r * 0.8), (x + r * 0.7, y - r * 0.8), (x + r, y + 3)]
+    sh.fill(FR.poly(lamp, smooth=4), mode='white')
+    FR.line(sh, lamp, pen='maru', pressure=0.45)
+    sh.fill(FR.poly([(x - r - 1, y + 2), (x + r + 1, y + 2), (x + r, y + 4.5), (x - r, y + 4.5)], smooth=0))
     Q = np.array(st.TAXI + st.TAXI[:1], float)
-    FR.line(sh, geom.catmull(Q, 4), pen='g_pen', pressure=0.55, taper=(0, 0))
-    FR.line(sh, st.TAXI_WINDOWS + st.TAXI_WINDOWS[:1], pen='maru', pressure=0.45, taper=(0, 0))
-    FR.line(sh, [(885, 752), (887, 778)], pen='maru', pressure=0.4)          # door pillar
+    sh.stroke(FR.pts(Q), pen='g_pen', pressure=0.42, taper=(0, 0), smooth=False, seed=43500)
     return 1
 
 
@@ -588,12 +624,12 @@ def near_left(sh):
 def reflections(sh):
     """The taxi and the two umbrellas on the crossing mirrored in the wet road: a lighter, broken copy."""
     n = 0
-    y_axis = 801
+    y_axis = 800
     sq = 0.7                                     # a reflection seen from above is shorter than the car
     Tm = [(x, y_axis + sq * (y_axis - y)) for x, y in st.TAXI]
     m = FR.poly(Tm, smooth=4)
     sh.fill(m, mode='white')
-    tone(sh, m, level=0.36, lpi=34, kind='line', angle=0)        # the copy breaks up into vertical streaks
+    tone(sh, m, level=0.3, lpi=LPI, kind='line', angle=0)        # the copy breaks up into vertical streaks
     wm = FR.poly([(x, y_axis + sq * (y_axis - y)) for x, y in st.TAXI_WINDOWS], smooth=0)
     tone(sh, wm, level=0.55, lpi=LPI)
     for k, (x, y, r) in enumerate(st.TAXI_LIGHTS):         # headlights: long light streaks down the road

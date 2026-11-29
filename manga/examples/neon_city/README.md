@@ -42,5 +42,15 @@ Round 3:
   panel seams scraped white, a heavy window frame and mullion, and a framed lightbox, instead of the colour
   art's ragged black.
 
+Review comments on round 3:
+- "The taxi looks like a 2d cutout": the car re-read at 5.7x and drawn as a solid. A broad lit roof plane, lit
+  trunk and hood planes, black glass with one highlight per pane, the side in a dark tone with a lighter band
+  along the doors, wheels in black arches, the shadow under it; one straight G-pen outline (no smoothing, which
+  made it bulbous).
+- "Save pure paper for where the reference is completely white": `paper_floor()` gives every place a least tone
+  by the reference's lightness, 0 only above PAPER = 0.86. Paper fell from 26 % of the panel to 12 % (most of it
+  sign faces, which get their own tone), so the tubes, the brightest windows and the heart of the glow are now
+  the brightest things. The crosswalk stripes keep a near-paper cap, as the street's brightest marks.
+
 Still weak: the near right building is still detected black with ragged edges (the same hand treatment as the
 left one would fix it); the plants are simple; the small far signs between the towers are lost in the glow.
