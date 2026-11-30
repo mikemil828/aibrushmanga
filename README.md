@@ -70,6 +70,9 @@ All in `manga/examples/`, each with its own README:
 Every pull request merged into `main` gets a GitHub release (patch bump by default; label a PR `release:minor`,
 `release:major` or `release:skip` to change that). See [Releases](https://github.com/mikemil828/aibrushmanga/releases).
 
+- **2026-11-30, pen/tone print test (#13).** `python -m manga.printtest make` draws a Letter 600 dpi calibration
+  page (line widths, pens, tone steps, gradients, hatching, black/white, moiré, gratings, lettering); `analyze`
+  measures a scan of the printed page against the file.
 - **v0.1.7, 2026-11-30, canopy, rocks and checks (#12).** `nature.canopy` and `nature.rock` (faceted planes),
   `manga.checks` (black/white share against the reference, bare tone cuts), `manga/REFERENCES-WANTED.md`, the
   published-manga look as the house style (`[look] style = "cel"` brings the old look back), forest round 11.
