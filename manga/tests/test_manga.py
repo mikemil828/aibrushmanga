@@ -166,6 +166,26 @@ def test_lettering_uses_the_bundled_font():
     assert sh.ink[20:120, 20:250].sum() > 100
 
 
+def test_every_lettering_role_loads_and_has_a_licence():
+    for role, fn in effects.FACES.items():
+        f = effects._font(40, face=role)
+        assert os.path.basename(getattr(f, 'path', '')) == fn
+        assert f.getbbox('Ab')[2] > 0
+    lic = os.listdir(effects.FONTS)
+    for fn in effects.FACES.values():
+        stem = fn.split('-')[0].replace('Bold', '').replace('Italic', '')
+        assert any(n.startswith('OFL') and n.lower()[4:-4].replace('jp', '') in stem.lower() for n in lic) or 'Noto' in fn
+
+
+def test_japanese_text_falls_back_to_a_kana_face():
+    f = effects._font(40, face='dialogue', text='ドン！')
+    assert os.path.basename(f.path) == 'NotoSansJP-Bold.ttf'
+    assert effects._font(40, face='sfx_heavy', text='ドン！').path.endswith('DelaGothicOne-Regular.ttf')
+    sh = blank()
+    effects.caption(sh, (20, 20), 'ドン！', size_mm=5, face='dialogue')
+    assert sh.ink[20:120, 20:250].sum() > 100
+
+
 # ---------------------------------------------------------------- journal and replay
 
 def _draw_everything(sh):

@@ -293,7 +293,8 @@ size_mm = 3.6             # letter size
 pad_mm = 1.6              # padding inside the box
 box = true
 bold = true
-# face = "dialogue"       # "dialogue" or "caption" (bundled Comic Neue), or a path to a .ttf; unset = system sans
+# face = "dialogue"       # role: dialogue, caption, shout, sfx, sfx_outline, sfx_heavy, japanese, japanese_serif,
+                          # note, note_light (bundled OFL fonts, see fonts/), or a path to a .ttf; unset = system sans
 
 [effects.halo]
 width_mm = 1.2            # white gap cut round a figure on a toned background
