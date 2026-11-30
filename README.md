@@ -70,6 +70,9 @@ All in `manga/examples/`, each with its own README:
 Every pull request merged into `main` gets a GitHub release (patch bump by default; label a PR `release:minor`,
 `release:major` or `release:skip` to change that). See [Releases](https://github.com/mikemil828/aibrushmanga/releases).
 
+- **v0.1.7, 2026-11-30, canopy, rocks and checks (#12).** `nature.canopy` and `nature.rock` (faceted planes),
+  `manga.checks` (black/white share against the reference, bare tone cuts), `manga/REFERENCES-WANTED.md`, the
+  published-manga look as the house style (`[look] style = "cel"` brings the old look back), forest round 11.
 - **v0.1.5, 2026-11-29, forest path (#9).** A purely environmental panel drawn from a reference, new `nature`
   helpers (`clump_edge`, `moss`, `scallops`), and faster workflow tools: `manga.quick` and `Sheet.only` for
   drawing one area, `tools.trio` and `tools.tiles` for review, `manga.build` for page, journal and print in one go.
