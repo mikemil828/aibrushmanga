@@ -103,6 +103,8 @@ def zones():
     area = nd.sum(lines, lab, np.arange(1, n + 1))
     keep = np.zeros(n + 1, bool); keep[1:] = area >= 12
     lines = keep[lab]
+    # the hair's edge is inked by manga.hair as one smooth outline: its traced copy would double it
+    lines &= ~nd.binary_dilation(hair_m, iterations=2)
     # the frame borders are ruled separately
     ys, xs = frames()
     yy, xx = np.mgrid[:RH, :RW]
@@ -150,20 +152,20 @@ def draw(sh):
     em = eye_mask(1.05)
     Le = nd.gaussian_filter(L, 1.5)
     iris = nd.binary_opening(em & (Le < 0.72) & (Le > 0.22), iterations=1)
-    sh.fill(FR.upm(iris), mode='white')
-    tone(sh, FR.upm(iris), level=0.42, lpi=LPI)
+    sh.fill(FR.cov(iris), mode='white')
+    tone(sh, FR.upm(iris, soft=1.0), level=0.42, lpi=LPI)
     # the lower iris is a light grey with the reflection in it, not paper
     low = em & (Le >= 0.72) & (Le < 0.9) & nd.binary_dilation(iris, iterations=4) & ~nd.binary_dilation(lines, iterations=1)
     low = nd.binary_opening(low, iterations=1)
-    tone(sh, FR.upm(low), level=0.2, lpi=LPI)
+    tone(sh, FR.upm(low, soft=1.0), level=0.2, lpi=LPI)
     eb = em & (nd.gaussian_filter(L, 1.0) < 0.22)
-    sh.fill(FR.upm(nd.binary_opening(eb, iterations=1)))
+    sh.fill(FR.cov(nd.binary_opening(eb, iterations=1)))
     # catch-lights: the white spots inside the iris stay paper
     cl = em & (nd.gaussian_filter(L, 1.0) > 0.85) & nd.binary_dilation(iris, iterations=3)
-    sh.fill(FR.upm(cl), mode='white')
+    sh.fill(FR.cov(cl), mode='white')
     # the line art, over everything
     n, _ = trace.ink_line_art(sh, FR.upm(lines), pens=('maru', 'g_pen'), split_mm=0.3, even=0.6, weight=0.85,
-                              min_px=1.0, seed=11)
+                              min_px=1.0, smooth_px=2.5, seed=11)
     print('lines', n, round(time.time() - t0), 's')
     # frames
     ys, xs = frames()

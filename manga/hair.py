@@ -151,12 +151,13 @@ def highlights(sh, lum, mask, ang, fr=None, rng=None, light=0.62, min_px=4, max_
 
 
 def draw(sh, lum, mask, fr=None, rng=None, levels=(0.18, 0.32, 0.5), tones=(0.92, 0.78, 0.62, 0.48), black=0.1,
-         kind='noise', strand_spacing=9.0, strand_pressure=0.2, light=0.62, black_strands=0.07, seed=38000):
+         kind='noise', strand_spacing=9.0, strand_pressure=0.2, light=0.62, black_strands=0.07, outline=0.9, seed=38000):
     """A whole hair mass: tone by the reference's value in a few flat steps (`levels` split `lum` blurred 3 px;
     `tones` darkest first; `kind` 'noise' matches the stipple of the reference sheets), solid black only where
     the reference is black (below `black`), strand lines along the flow, thin white strands scratched into the
     solid black (`black_strands` pressure, 0 for none) so a black mass still reads as hair, then the light as
-    white slivers.
+    white slivers. `outline` (a pen weight, 0 for none) inks the mass's edge as one smooth line, as the
+    references do: a dot screen cut at the edge reads as a jagged outline.
     Returns a dict with counts and the flow field."""
     fr = fr or _Ident
     rng = rng if rng is not None else np.random.default_rng(seed)
@@ -165,15 +166,15 @@ def draw(sh, lum, mask, fr=None, rng=None, levels=(0.18, 0.32, 0.5), tones=(0.92
     Lb = nd.gaussian_filter(L, 3.0)
     lpi = getattr(fr, 'lpi', 60.0)
     ang = flow(L, m)
-    sh.fill(fr.upm(m), mode='white')
+    sh.fill(fr.cov(m), mode='white')
     cls = np.digitize(Lb, levels)
     for k, t in enumerate(tones):
         reg = _smooth(m & (cls == k), 1.2) & m
         if reg.any() and t > 0.02:
-            _tone(sh, fr.upm(reg), t, lpi, kind=kind)
+            _tone(sh, fr.upm(reg, soft=1.0), t, lpi, kind=kind)
     blk = _smooth(m & (nd.gaussian_filter(L, 1.5) < black), 1.0) & m
     if blk.any():
-        sh.fill(fr.upm(blk))
+        sh.fill(fr.cov(blk))
     ns = strands(sh, m, ang, fr, rng, spacing=strand_spacing, pressure=strand_pressure, seed=seed + 1)
     if black_strands > 0 and blk.sum() > 400:
         # few and calm: in the black the flow has no texture to read, so only gentle turns are followed
@@ -181,4 +182,14 @@ def draw(sh, lum, mask, fr=None, rng=None, levels=(0.18, 0.32, 0.5), tones=(0.92
                       spacing=strand_spacing * 2.6, length=(40.0, 150.0), pressure=black_strands, mode='white',
                       max_turn=0.25, seed=seed + 3000)
     nh = highlights(sh, L, m, ang, fr, rng, light=light, seed=seed + 5000)
+    if outline > 0:
+        from .trace import ink_line_art
+        sm = _smooth(m, 0.7) & m                       # light smoothing: open slits in a fringe stay open
+        # the references edge a hair mass with a dark rim inside its outline; it also closes the slit of paper
+        # a cut dot screen leaves between the tone and the line
+        sh.fill(fr.cov(sm & ~nd.binary_erosion(sm, iterations=2), soft=0.6))
+        edge = fr.upm(sm, soft=1.0)
+        edge = edge & ~nd.binary_erosion(edge, iterations=max(2, int(round(1.6 * getattr(fr, 's', 1.0)))))
+        ink_line_art(sh, edge, pens=('g_pen', 'g_pen'), weight=outline, min_px=1.2, even=0.8, smooth_px=3.0,
+                     min_len_px=12, seed=seed + 9000)
     return dict(strands=ns, highlights=nh, flow=ang)

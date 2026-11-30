@@ -112,7 +112,7 @@ def draw(sh):
     FR.lay(sh, band, np.full(L.shape, 0.7, np.float32), kind=KIND)
     print('shadows', round(time.time() - t0), 's')
     n, _ = trace.ink_line_art(sh, FR.upm(lines), pens=('maru', 'g_pen'), split_mm=0.3, even=0.6, weight=1.0,
-                              min_px=1.0, seed=11)
+                              min_px=1.0, smooth_px=2.5, seed=11)
     print('lines', n, round(time.time() - t0), 's')
     for b in BOXES:
         effects.border(sh, FR.pts(rounded(b)), 0.3)
