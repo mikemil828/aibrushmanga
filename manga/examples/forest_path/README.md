@@ -26,3 +26,12 @@ Lessons:
   (`nature.moss`); three flat tones with smooth edges read as camouflage.
 - Mid trunks need something at their feet (an undergrowth band with a lumpy top), or they stand on a ruled line.
 - Roots need the shadow they cast on the bank below them, and a rim of light on top when they lie in shade.
+- The canopy is drawn with `nature.canopy` (`CANOPY=old` gives the round-10 canopy): the reference's lightness,
+  lifted where it is yellow-green, split into four classes; the sunlit clumps a light tone (not paper: paper is
+  kept for the sky showing through), leaf arcs on their lower sides, single leaves near the top, all thinned by
+  the same haze and glow as the rest of the background.
+- The rocks are drawn with `nature.rock` (`ROCK=old` gives the round-10 rocks). The right rock is ten flat facets
+  with a thin white ridge where two dark planes meet, the sunlit band paper, and only its left edge outlined (the
+  top is under the moss, the bottom in the plants). A rounded height field alone read as a pillow, not a rock.
+- `python -m manga.checks panel.png ref.png 80 80 2832 1628 --journal=page.jsonl` lists the places that break the
+  black/white rule or meet in a bare cut.

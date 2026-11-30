@@ -12,6 +12,30 @@ Requires Python 3.10+, NumPy, SciPy and Pillow.
 > go on top, as in `examples/pool_page/`. Figures drawn without a reference, from coordinates alone, come
 > out stiff and simplified, so they are not included as examples.
 
+## House style: the published-manga look
+
+Since 2026-11-29 the look to draw in is the one of published manga, and the references from now on are chosen
+to match it. When a reference is coloured art, translate it the way an inker does, don't convert every shade:
+
+- Weight in few places: one continuous outline round the figure, heavier than the inner lines; the upper lash
+  band the heaviest mark on the face; a few solid blacks, only where the reference is black.
+- Skin and light surfaces stay paper. Shading is left out except the shadow under the chin and the one the hair
+  casts, and a few flat tone values for form, with a drawn line or a gradual blend where tones meet.
+- Eyes: mostly paper iris with a dark gradient at the top, a small pupil, catch-light and sparkle dots
+  (`face.manga_iris`); the lower lid a few dashes (`face.lid_dashes`). The nose is one stroke.
+- A white gap (kuchinuki) separates the figure from a patterned background (`effects.halo`).
+- Hair is a light tone with long tapered strands that follow the flow.
+- Pure paper only where the reference is white; use the full contrast range (`manga.checks` measures it).
+
+**Going back to the old look.** The older colour-art look (every shade of the reference becomes tone) is kept, not
+removed. Put `[look]` / `style = "cel"` in `manga/settings.local.toml` (see "Your own style settings"), or run a
+script with `STYLE=cel`; `python -m manga` shows which look is in effect. Scripts read it with
+`manga.settings.look()`. The branch `look-cel-v1` keeps the last commit where the old look was the default.
+
+The expressions-grid example draws this way by default (`STYLE=manga`). Not built yet: hair as flow, a few flat tone values as a helper, and `tools.manner` (measure a sample's
+stroke length, width, direction and palette). Environment panels (forest, city) still carry the older
+tone-by-value look and will need a pass when new references arrive.
+
 ## Quick start
 
 ```python
@@ -125,7 +149,8 @@ strength, lines can come off the edge of their tone, and outlines traced in many
 | `prep` | Measuring a reference photo: `darkness` (lightness, or `mode='value'` so red and blue read as mid-tones), `orientation`, `ink_outline` (inks a shape's contour, heavier on the side away from the light), `xdog_lines` (contour guides for figures). |
 | `prep.ink_contour` | Inks chosen stretches of a shape's edge as hand-length strokes: a ridge where sky meets mountain, a cloud's lit underside, the top of a grove. `keep=` picks the stretches, `style=` varies pen and weight per stretch. |
 | `Frame` | A reference image placed on the page. `P`/`pts` map reference px to page px, `to_ref` and `page_box` map back and boxes across, `up`/`upm` scale arrays and masks, `lay` lays tone from reference-sized masks and levels, `poly`/`disc`/`line` draw hand-placed shapes given in reference px. |
-| `nature` | Drawn vegetation: `blade`, `edge_grass` (blades along a bank's edges, leaning outward), `tufts`, `seedlings` (plants in water, with reflections), `clump_edge` (a mask's edge made into a row of bumps: moss, bushes), `moss` (small bump marks, denser toward the shade), `scallops` (an outline drawn as small arcs). `depth(y)` sets size and density by distance. |
+| `nature` | Drawn vegetation: `blade`, `edge_grass` (blades along a bank's edges, leaning outward), `tufts`, `seedlings` (plants in water, with reflections), `clump_edge` (a mask's edge made into a row of bumps: moss, bushes), `moss` (small bump marks, denser toward the shade), `scallops` (an outline drawn as small arcs), `canopy` (foliage from a lightness map: flat tone steps, clumpy lit masses with leaf arcs on their lower sides, single drawn leaves where near), `rock` (a rock from a mask: lit planes cut into flat steps, thin lines on the plane borders, heavy outline away from the light, cracks, ground shadow; `poly_mask` makes the mask). `depth(y)` sets size and density by distance. |
+| `checks` | Measures a finished drawing against its reference: `value_report` (share of solid black and pure paper against the reference, where the drawing is blacker or whiter than it should be, contrast range used) and `blend_check` (bare cuts: sharp steps between two tones with no drawn line on them; pass `lines=checks.line_mask(journal)` for an exact answer). `python -m manga.checks drawing.png ref.png x0 y0 x1 y1 --journal=page.jsonl` prints the notes and writes `checks-overlay.png` (red too black, blue too white, orange bare cuts). |
 | `water` | Still water: `calm_level` (line tone without streaks from things standing in it), `fill_under` (no halos around them), `mirror` (reflections), `ripples`. Use `angle=water.HORIZONTAL` for line tone. |
 | `tools` | Working aids: `gridcrop` (a reference crop with a labelled grid, for reading coordinates), `fragment` (draw functions on a sheet that works only inside a box: exactly what the page has there, without drawing the rest), `quick` (one area of a whole drawing script, by page or reference box), `trio` (previous drawing, new drawing and reference cut to one reference box), `tiles` (drawing and reference cut into matching tiles), `compare` (drawn area beside the reference), `pin` (the page round a review comment pinned at x%, y%, beside the same area of the reference), `cut_parts` (what a panel edge or cut takes off a figure: a sawn-off finger shows up as a small loss from a big piece). `layers` (reference, drawing and masks side by side), `before_after` (a review round on one sheet), `strip` (one part of every figure in a grid), `probe` (colour and classes along a line), `keep` (save a script's masks when `DUMP` is set), `owners` (which stroke, fill or tone drew at a point, with the script line). |
 | `sketch` | The pencil layer: `Sheet.pencil` draws on it (shown in non-photo blue with `png(..., sketch=True)` or `'only'`, replay `--sketch on`; never in the page or print files), `Sheet.erase` rubs part of it out, `Sheet.clear_sketch` drops it. Construction helpers: `head` (Loomis construction in 3D: cranium ball with flat side planes, ears, jaw, centre and feature lines, from facing us to a full profile and looking up or down; returns the eye, brow, nose, mouth, chin, ear and jaw points for inking), `ellipse` (loose freehand laps), `line` (ruled guide), `curve` (gesture), `figure` (stick-and-bean body), `perspective` (horizon and rays from vanishing points). See `examples/pencil_sketch`. |
@@ -236,6 +261,16 @@ six-angle sheet, the forest path) and grouped by stage. The example a point came
 22. **Ask before a convention that changes the character's look.** A manga shorthand that sounds structural (a
     nose tip breaking the far cheek) changed her design and was reverted. Fix the underlying shape first; offer
     the stylistic exaggeration as a choice. [angles]
+23. **Run `manga.checks` before calling a round done.** The black/white rule and the blend-or-line rule are
+    measured, not guessed: `python -m manga.checks panel.png ref.png x0 y0 x1 y1 --journal=page.jsonl` lists where
+    the drawing has black the reference lacks, paper where the reference is only light, and tones meeting in a bare
+    cut. Treat the overlay as a list of places to look at, not as a verdict. Without the journal the line detection
+    is a guess and over-reports. For foliage and hard forms try `nature.canopy` and `nature.rock` on a fragment
+    first. [forest, city]
+24. **Say what you cannot draw, early.** When a part will not come out (a form with no reference for its
+    structure, a texture you can only guess, a pose you have no view of), add a line to
+    `manga/REFERENCES-WANTED.md` and tell Michael in that reply what reference would help, instead of
+    spending rounds on a guess. [forest, city, angles]
 
 ## Examples
 

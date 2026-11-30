@@ -562,3 +562,63 @@ if __name__ == '__main__':
     out = build.build(str(script), scale=2)
     assert os.path.exists(out) and (tmp_path / 'page.jsonl').exists() and (tmp_path / 'page.jsonl.d').is_dir()
     assert not (tmp_path / 'page.jsonl.new').exists()
+
+
+def test_canopy_lays_clumps_arcs_and_leaves_only_inside_the_mask():
+    from scipy import ndimage as nd
+    rng = np.random.default_rng(1)
+    lum = nd.gaussian_filter(rng.random((200, 300)), 8); lum = (lum - lum.min()) / (lum.max() - lum.min())
+    mask = np.zeros((200, 300), bool); mask[:, :200] = True
+    sh = Sheet(300, 200, px_per_mm=8)
+    r = nature.canopy(sh, lum, mask, depth=lambda y: 1 + 0 * y)
+    assert r['clumps'] > 3 and r['arcs'] > 20
+    assert sh.ink[:, 230:].max() == 0                      # nothing outside the mask
+    assert set(np.unique(r['classes'][:, 200:])) == {0}
+
+
+def test_rock_shades_in_planes_darker_away_from_the_light():
+    sh = Sheet(400, 300, px_per_mm=8)
+    m = nature.poly_mask([(60, 250), (80, 150), (160, 80), (260, 90), (330, 170), (340, 250)], (300, 400))
+    r = nature.rock(sh, m, rng=np.random.default_rng(3), light=(-0.6, -0.8))
+    assert r['border_lines'] > 5
+    ink = np.asarray(sh.ink)
+    assert ink[120:170, 120:170].mean() < ink[210:245, 230:320].mean()   # upper left is lit, lower right in shade
+    assert len(np.unique(r['planes'])) >= 3
+
+
+def test_value_report_flags_black_and_paper_that_the_reference_does_not_have():
+    from manga import checks
+    ref = np.full((120, 160), 0.5, np.float32); ref[:, :30] = 0.0; ref[:, 130:] = 1.0
+    ok = ref.copy()
+    bad = ref.copy(); bad[40:90, 60:110] = 0.0; bad[:20, 40:80] = 1.0
+    good = checks.value_report(ok, ref)
+    assert not good['too_black_boxes'] and not good['too_white_boxes']
+    r = checks.value_report(bad, ref)
+    assert r['too_black_boxes'] and r['too_white_boxes']
+    assert r['black_drawn'] > r['black_ref'] and any('black' in n.lower() for n in r['notes'])
+
+
+def test_blend_check_finds_a_bare_cut_but_not_a_lined_one_or_a_blend(tmp_path):
+    from manga import checks
+    from manga.tone import tone
+
+    def two_tones(kind):
+        sh = Sheet(300, 200, px_per_mm=8, journal=str(tmp_path / f'{kind}.jsonl'))
+        if kind == 'blend':
+            ramp = np.clip((np.arange(300) - 90) / 120.0, 0, 1)[None, :] * np.ones((200, 1))
+            tone(sh, np.ones((200, 300), bool), level=(0.3 + 0.5 * ramp).astype(np.float32), lpi=40)
+        else:
+            tone(sh, np.pad(np.ones((200, 150), bool), ((0, 0), (0, 150))), level=0.3, lpi=40)
+            tone(sh, np.pad(np.ones((200, 150), bool), ((0, 0), (150, 0))), level=0.8, lpi=40)
+        if kind == 'line':
+            sh.stroke([(150, 0), (150, 100), (150, 200)], pen='g_pen', pressure=0.9, taper=(0, 0))
+        img = np.asarray(sh.image().convert('L'), np.float32) / 255
+        sh._journal.flush()
+        return img, checks.line_mask(str(tmp_path / f'{kind}.jsonl'))
+    n = {}
+    for k in ('bare', 'line', 'blend'):
+        img, lines = two_tones(k)
+        n[k] = checks.blend_check(img, lines=lines)['length']
+    assert n['bare'] > 60
+    assert n['line'] < 0.2 * n['bare']
+    assert n['blend'] < 0.5 * n['bare']

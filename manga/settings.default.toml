@@ -18,6 +18,12 @@
 # Lengths are in mm on the page, so they hold at any print scale.
 
 
+# ---------------------------------------------------------------- the look
+
+[look]
+style = "manga"       # "manga": the published-manga look (default). "cel": the older colour-art look, every shade
+                      # of the reference becomes tone. Scripts that draw both read it with settings.look().
+
 # ---------------------------------------------------------------- line thickness
 
 [lines]

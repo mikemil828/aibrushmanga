@@ -32,7 +32,7 @@ def _mask(jdir, m):
 PAPERS = {'letter': (215.9, 279.4), 'a4': (210.0, 297.0), 'b4': (257.0, 364.0), 'legal': (215.9, 355.6)}
 
 
-def replay(path, scale=1.0, until=None, progress=False, snap=False, on_op=None):
+def replay(path, scale=1.0, until=None, progress=False, snap=False, on_op=None, ops=None):
     jdir = path + '.d'
     sh = None
     clips = []
@@ -43,6 +43,8 @@ def replay(path, scale=1.0, until=None, progress=False, snap=False, on_op=None):
                 break
             d = json.loads(line)
             op = d['op']
+            if ops is not None and op not in ops and op not in ('sheet', 'clip', 'unclip'):
+                continue                                # e.g. ops={'stroke'}: the line work alone
             if op == 'sheet':
                 sh = Sheet(d['width'], d['height'], d['px_per_mm'], tuple(d['paper']), tuple(d['ink']),
                            seed=d['seed'], scale=scale)

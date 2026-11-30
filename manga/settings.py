@@ -189,10 +189,25 @@ def _apply_pens():
                                  taper_out_mm=p.taper_out_mm * ts, wobble_mm=p.wobble_mm * wb)
 
 
+LOOKS = ('manga', 'cel')
+
+
+def look():
+    """The drawing look in effect: 'manga' (the published-manga look, the default) or 'cel' (the older colour-art
+    look that turns every shade of the reference into tone). Set it with `[look] style = "cel"` in
+    settings.local.toml; scripts that offer both read it here (an environment variable STYLE still wins in the
+    examples). An unknown value falls back to 'manga' with a warning."""
+    v = section('look').get('style', 'manga')
+    if v not in LOOKS:
+        warnings.warn(f'manga settings: [look] style {v!r} is not one of {LOOKS}; using manga', stacklevel=2)
+        return 'manga'
+    return v
+
+
 def _check(origin):
     """Warn about names the engine doesn't know (a typo would otherwise silently do nothing)."""
     from .pens import Pen
-    known_top = {n.split('.')[0] for n in _registry} | {'lines', 'pens'}
+    known_top = {n.split('.')[0] for n in _registry} | {'lines', 'pens', 'look'}
     def warn(msg):
         warnings.warn(f'manga settings ({origin}): {msg}', stacklevel=4)
 
@@ -206,6 +221,9 @@ def _check(origin):
                 continue
             if k not in params:
                 warn(f'[{name}] has no setting {k!r}; known: {", ".join(p for p in params if params[p].default is not inspect.Parameter.empty)}')
+    for k in section('look'):
+        if k != 'style':
+            warn(f"[look] has no setting {k!r}; known: style")
     for k in section('lines'):
         if k not in ('width_scale', 'taper_scale', 'wobble_scale'):
             warn(f'[lines] has no setting {k!r}; known: width_scale, taper_scale, wobble_scale')
