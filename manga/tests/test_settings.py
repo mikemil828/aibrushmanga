@@ -113,3 +113,19 @@ def test_darkness_setting_shapes_only_what_scripts_ask_for():
     d = prep.darkness(rgb)
     assert d.shape == (40, 40)
     assert np.array_equal(prep.xdog_lines(rgb), lines0), "the engine's own darkness reads stay as they were"
+
+
+def test_look_defaults_to_manga_and_can_go_back_to_cel(tmp_path):
+    assert settings.look() == 'manga'
+    f = tmp_path / 'old.toml'
+    f.write_text('[look]\nstyle = "cel"\n')
+    try:
+        settings.use(str(f))
+        assert settings.look() == 'cel'
+        f.write_text('[look]\nstyle = "nonsense"\n')
+        settings.use(str(f))
+        with pytest.warns(UserWarning):
+            assert settings.look() == 'manga'
+    finally:
+        settings.reset()
+    assert settings.look() == 'manga'

@@ -12,6 +12,7 @@ def main():
         print('  ' + p)
     if not os.path.isfile(S.LOCAL_FILE):
         print(f'  (no {S.LOCAL_FILE} yet: copy the lines you want to change from settings.default.toml into it)')
+    print(f'\nlook: {S.look()}   ("manga" or "cel"; set [look] style in settings.local.toml)')
     print('\npens in effect (width and taper in mm):')
     for name, p in PENS.items():
         print(f'  {name:10s} {p.min_mm:.3f}-{p.max_mm:.3f}  taper {p.taper_in_mm:.2f}/{p.taper_out_mm:.2f}')
