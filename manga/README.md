@@ -286,6 +286,9 @@ six-angle sheet, the forest path) and grouped by stage. The example a point came
   construction, then ink over it. Shows the sketch layer and `manga.sketch` (see its README).
 - `examples/forest_path/`: a wide panel with no figure, drawn from a reference image: trunks, light shafts,
   moss, roots and ferns (see its README).
+- `examples/cherry_blossom/`: a tall panel from a reference already in the published-manga look (straw hat,
+  black hair, freckles, cherry trees); the reference's lines and value redrawn with pens and one dot tone, eyes,
+  freckles and the straw weave drawn by hand (see its README).
 - `examples/rice_field/`: a single landscape panel (paddies, village, mountains, a walker) drawn from a reference
   image. It shows line tone for water, dot tone for land, and hand-drawn seedlings and figure (see its README).
 
