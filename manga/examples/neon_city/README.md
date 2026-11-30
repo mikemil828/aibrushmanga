@@ -90,3 +90,9 @@ layout. Without `LSRC` the v1 look is drawn. Review: `REF=ref-manga.png python3 
 Weak spots of v2: much flatter than the reference (its line weight and dark crosshatch are lost, walls are one even
 screen); the near buildings are still v1's hand shapes, blocky beside the reference's detail; the road is too light
 in the far half; the extracted lines wobble and break on thin frames; sign glyphs are only outlined, not redrawn.
+
+### v2 round 2 (2026-11-30)
+With `LSRC=manga` the near corner buildings and every wall above street level now take their tone straight from the
+reference's coverage (steps of 0.08, black only where it is black) instead of v1's hand shapes, hand railings,
+awnings and plants (the extracted lines carry those). Still weak: the street-level shop fronts lost their frames and
+plants, the mid walls are lighter and flatter than the reference, the far road is too light, glyphs only outlined.

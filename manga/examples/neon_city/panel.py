@@ -80,6 +80,13 @@ build = ~back & ~road & ~fg            # building faces, shop fronts, poles: eve
 shops = nd.binary_closing(lit, iterations=6) & build & (YY > 520) & ~signs & (np.abs(XX - VP[0]) > 120)
 
 
+NOHAND = os.environ.get('LSRC') == 'manga'    # v2: the near buildings are read from the reference, not hand shapes
+
+
+def hpoly(pts):
+    return np.zeros((RH, RW), bool) if NOHAND else rpoly(pts)
+
+
 def rpoly(pts):
     from PIL import ImageDraw
     im = Image.new('L', (RW, RH), 0)
@@ -175,11 +182,11 @@ def level_map():
     fgb = fg & (nd.gaussian_filter(L, 6) < 0.17) & ~win
     fgb = nd.binary_opening(nd.binary_fill_holes(fgb) & ~win, iterations=4) & fg
     # the near left building is drawn from hand shapes instead
-    fgl = rpoly(prep_.FG_LEFT)
+    fgl = hpoly(prep_.FG_LEFT)
     Lw_ = nd.gaussian_filter(L, 1.5)
-    fgr = rpoly(st.FGR_WALL)
+    fgr = hpoly(st.FGR_WALL)
     fgb &= ~fgl & ~fgr
-    wr = rpoly(st.FGR_WINDOW)
+    wr = hpoly(st.FGR_WINDOW)
     blk = blk & ~fgr
     blk |= fgr & ~wr
     for q, t in ((st.FGR_PARAPET, 0.74),):
@@ -191,19 +198,29 @@ def level_map():
     for q in (st.FGR_WINDOW, st.FGL_WINDOW):
         wm = rpoly(q)
         lv[wm] = np.select([Mw[wm] > 0.93, Mw[wm] > 0.75, Mw[wm] > 0.5], [0.07, 0.16, 0.3], 0.5)
-    wq = rpoly(st.FGL_WINDOW)
+    wq = hpoly(st.FGL_WINDOW)
     blk = blk & ~fgl
-    blk |= (rpoly(st.FGL_WALL) | rpoly(st.FGL_HOUSING)) & ~wq & ~rpoly(st.LIGHTBOX)
-    par = rpoly(st.FGL_PARAPET)
+    blk |= (hpoly(st.FGL_WALL) | hpoly(st.FGL_HOUSING)) & ~wq & ~rpoly(st.LIGHTBOX)
+    par = hpoly(st.FGL_PARAPET)
     blk &= ~par
     lv[par] = 0.74
-    roof = rpoly(st.FGL_ROOF) & ~blk
+    roof = hpoly(st.FGL_ROOF) & ~blk
     lv[roof] = 0.72
     Lw = nd.gaussian_filter(L, 1.5)
     pass                                                         # the window: set with the right one above
     lv[rpoly(st.LIGHTBOX)] = 0
     blk |= fgb
     lv[blk] = 0.8
+    if NOHAND:
+        # the near corner buildings: tone straight from the redrawn reference's coverage, in steps of 0.08,
+        # solid black only where it is black
+        near = ((XX < 335) & (YY > 590)) | ((XX > 1525) & (YY > 545)) | (build & ~signs & ~far & ~back & ~towers & (YY < 640))
+        Ln = nd.gaussian_filter(L, 1.0)
+        q = np.round(np.clip(1.0 - Ln, 0, 1) / 0.08) * 0.08
+        q = np.where(Ln < 0.14, 0.84, q * 0.95)
+        lv[near] = q[near]
+        bn = smooth(nd.gaussian_filter(L, 2.0) < BLACK, 1.5) & near
+        blk = (blk & ~near) | bn
     # pure paper only where the reference is white (Michael, round 3): everything lighter than its surroundings
     # but still coloured (the orange glow, lit rooms, a cream taxi roof) keeps at least a light tone, so the few
     # white places (tubes, the brightest windows, the heart of the glow) stand out as the brightest things
@@ -930,17 +947,18 @@ def draw(sh, parts=('base', 'sky', 'neon', 'ruled', 'cross', 'wires', 'furniture
         elif 'ruled' in parts:
             out['ruled'] = ruled(sh)
         if 'ruled' in parts:
-            out['shops'] = shopdetail(sh)
+            out['shops'] = 0 if NOHAND else shopdetail(sh)
         if 'ruled' in parts:
             out['far'] = farstreet(sh)
         if 'ruled' in parts:
-            out['near_left'] = near_left(sh)
-            out['windows'] = window_frames(sh)
-            out['near_right'] = near_right(sh)
+            if not NOHAND:
+                out['near_left'] = near_left(sh)
+                out['windows'] = window_frames(sh)
+                out['near_right'] = near_right(sh)
         if 'cross' in parts:
             out['cross'] = crosswalks(sh)
         if 'railings' in parts:
-            out['railings'] = railings(sh)
+            out['railings'] = 0 if NOHAND else railings(sh)
         if 'wires' in parts:
             out['wires'] = wires(sh)
         if 'furniture' in parts:
