@@ -302,7 +302,7 @@ replays to the same sheet at x1 and x2. GitHub runs them on every push that touc
 - Hatching follows straight rows, or a direction field without spacing control, so curved hatching can bunch up.
 - Without a reference image, figures have to be built from hand-placed coordinates and come out stiff and
   simplified; detailed characters, hands and dynamic poses need a reference.
-- Lettering is caption boxes and the bundled Comic Neue face; speech balloons are drawn per page, and there is no
-  vertical text yet.
+- Lettering is caption boxes with bundled OFL faces chosen by role (`face=`, see `effects.FACES`); speech balloons
+  are drawn per page, and there is no vertical text yet. The Noto JP faces cover JIS X 0208 only.
 - Tone is laid flat. There is no moiré check when two dot tones overlap at different angles.
 - The noise (sand) tone is only roughly scale-stable, because its grain size is rounded to whole pixels.
