@@ -95,6 +95,10 @@ HZ = haze()
 
 
 # ------------------------------------------------------------------ background: canopy, far trunks, undergrowth
+# CANOPY=helper (default) draws the canopy with nature.canopy; CANOPY=old keeps the round-10 canopy
+CANOPY = os.environ.get('CANOPY', 'helper')
+
+
 def background(sh):
     back = Z['back']
     # broad masses up in the canopy (the drawn edges carry the detail); finer near the gap, where the far trunks
@@ -113,73 +117,94 @@ def background(sh):
     far = back & (Lv < nd.gaussian_filter(L, 12) - 0.06) & (YY > 250) & (YY < 820)
     far = nd.binary_opening(far, structure=np.ones((9, 1)))
     lv = np.where(far, np.clip(lv + 0.14, 0.24, 0.62), lv)
-    # the canopy's sunlit masses (yellow-green in the reference) kept nearly paper and the shaded foliage between
-    # them a step darker, so the canopy reads as lit clumps against shade, not one even grey
-    Gs = nd.gaussian_filter(G_ - B_, 2.5)
-    litmass = nd.binary_opening(back & (Gs > 0.12) & (Lb > 0.42) & (YY < 560), iterations=2) & ~far
-    litmass = nature.clump_edge(smooth(litmass, 1.5), np.random.default_rng(121), radius=(2.5, 5.0)) & back & ~far
-    shade_c = back & ~litmass & ~far & (YY < 520) & (lv > 0.05)
-    lv = np.where(litmass, 0.06 * (0.5 + 0.5 * HZ), lv)
-    lv = np.where(shade_c, np.clip(lv + 0.1 * np.clip(1 - YY / 520, 0, 1) + 0.04, 0, 0.6), lv)
-    lay(sh, back, lv)
-    # the canopy's sunlit leaves: each one paper, scraped out of the tone. Near the top (closest to us, biggest)
-    # each gets a closed maru outline; deeper in, the shapes alone, so the canopy recedes
-    Lf = nd.gaussian_filter(L, 0.8)
-    leaf = back & (Lf > 0.55) & (G_ > B_ + 0.02) & (YY < 520)
-    leaf = nd.binary_opening(leaf, iterations=1)
-    lab, n = nd.label(leaf)
-    area = nd.sum(leaf, lab, np.arange(1, n + 1))
-    keep = np.zeros(n + 1, bool); keep[1:] = (area >= 40) & (area < 2500)
-    leaf = smooth(keep[lab], 1.0)
-    sh.fill(upm(leaf), mode='white')
-    # near the top (closest to us) the light catches single leaves: each blob becomes a drawn leaf, pointed,
-    # along the blob's long axis, with an outline and a midrib
-    lab, n = nd.label(leaf & (YY < 330))
-    rng = np.random.default_rng(120)
-    nleaf = 0
-    for i, sl in enumerate(nd.find_objects(lab), 1):
-        ys, xs = np.nonzero(lab[sl] == i)
-        if len(xs) < 40 or len(xs) > 700:
-            continue
-        ys = ys + sl[0].start; xs = xs + sl[1].start
-        cx, cy = xs.mean(), ys.mean()
-        cov = np.cov(np.vstack([xs, ys])) + np.eye(2) * 1e-3
-        ev, evec = np.linalg.eigh(cov)
-        ax = evec[:, 1]
-        ln = 2.2 * np.sqrt(len(xs)) * rng.uniform(0.9, 1.1)
-        w = ln * 0.42
-        uu = np.linspace(0, 1, 10)
-        cen = np.array([cx, cy]) + ax[None] * (uu[:, None] - 0.5) * ln
-        hw = w * 0.5 * np.sin(np.pi * uu) ** 0.8
-        nrm = np.array([-ax[1], ax[0]])
-        poly = np.vstack([cen + nrm * hw[:, None], (cen - nrm * hw[:, None])[::-1]])
-        pp = rpoly(poly)
-        sh.fill(pp, mode='white')
-        sh.stroke(pp + pp[:1], pen='maru', pressure=0.3, taper=(0, 0), seed=12000 + i)
-        if ln > 14:
-            FR.line(sh, cen[1:8], pen='maru', pressure=0.14, taper=(0.3, 0.8), seed=13000 + i)
-        nleaf += 1
-    # deeper in, leaves are drawn as clusters: the edge of each lit clump and of each lighter mass of foliage
-    # becomes a row of small arcs (the inker's foliage shorthand), lighter with depth
-    deep = leaf & (YY >= 330)
-    lab, n = nd.label(deep)
-    area = nd.sum(deep, lab, np.arange(1, n + 1))
-    keep = np.zeros(n + 1, bool); keep[1:] = area >= 60
-    rng = np.random.default_rng(130)
-    nature.scallops(sh, keep[lab], P, rng, step=(4, 7), bulge=0.4, pressure=0.4, seed=14000)
-    mass = smooth(back & (Lb > 0.45) & (YY < 470) & ~leaf & (HZ > 0.4), 2.0)
-    lab, n = nd.label(mass)
-    area = nd.sum(mass, lab, np.arange(1, n + 1))
-    keep = np.zeros(n + 1, bool); keep[1:] = area >= 150
-    nature.scallops(sh, keep[lab], P, rng, step=(5, 9), bulge=0.45, skip=0.3, pressure=0.32, seed=15000,
-                    keep=lambda Q: geom.normals(Q)[:, 1] < 0.3)
-    # the lit masses' edges: rows of leaf arcs along their lower and outer sides (light comes from above)
-    lab, n = nd.label(litmass)
-    area = nd.sum(litmass, lab, np.arange(1, n + 1))
-    keep = np.zeros(n + 1, bool); keep[1:] = area >= 80
-    nature.scallops(sh, keep[lab], P, np.random.default_rng(131), step=(4, 7), bulge=0.45, skip=0.25,
-                    pressure=0.3, seed=16000, keep=lambda Q: geom.normals(Q)[:, 1] > -0.4)
-    print('canopy leaves', nleaf)
+    if CANOPY == 'helper':
+        # the canopy with nature.canopy: flat steps by value, the sunlit (yellow-green) clumps lifted toward
+        # paper, leaf arcs on the clumps' lower sides, single leaves near the top; thinned by the same haze and
+        # glow as the rest of the background, so it still opens toward the gap
+        Gs = nd.gaussian_filter(G_ - B_, 2.5)
+        cm = back & ~far & (YY < 520)
+        lay(sh, back & ~cm, lv)
+        lum = np.clip(L + 1.2 * np.clip(Gs - 0.05, 0, 0.3), 0, 1)
+        fade = (0.85 + 0.15 * HZ) * (1 - 0.65 * glow)
+        # no seam where the canopy ends (y 520): over its last 90 px its levels ease toward the background's own
+        t = np.clip((YY - 430) / 90.0, 0, 1)
+        fade = fade * (1 - t) + np.clip(lv / 0.6, 0.15, 1.0) * t
+        r = nature.canopy(sh, lum, cm, FR, np.random.default_rng(121), levels=(0.42, 0.58, 0.7),
+                          tones=(0.6, 0.42, 0.16, 0.07), blur=2.5, fade=fade,
+                          depth=lambda y: np.clip(1.25 - y / 420, 0, 1), leaf_area=(40, 700), seed=12000)
+        # pure paper only where the reference is white: the sky showing through (Michael's white rule); the
+        # sunlit leaves keep a light tone
+        sky = smooth(cm & (nd.gaussian_filter(L, 2.0) > 0.85), 1.5)
+        sh.fill(upm(sky), mode='white')
+        print('canopy', r['clumps'], 'clumps', r['arcs'], 'arcs', r['leaves'], 'leaves')
+    if CANOPY == 'old':
+        # the canopy's sunlit masses (yellow-green in the reference) kept nearly paper and the shaded foliage between
+        # them a step darker, so the canopy reads as lit clumps against shade, not one even grey
+        Gs = nd.gaussian_filter(G_ - B_, 2.5)
+        litmass = nd.binary_opening(back & (Gs > 0.12) & (Lb > 0.42) & (YY < 560), iterations=2) & ~far
+        litmass = nature.clump_edge(smooth(litmass, 1.5), np.random.default_rng(121), radius=(2.5, 5.0)) & back & ~far
+        shade_c = back & ~litmass & ~far & (YY < 520) & (lv > 0.05)
+        lv = np.where(litmass, 0.06 * (0.5 + 0.5 * HZ), lv)
+        lv = np.where(shade_c, np.clip(lv + 0.1 * np.clip(1 - YY / 520, 0, 1) + 0.04, 0, 0.6), lv)
+        lay(sh, back, lv)
+        # the canopy's sunlit leaves: each one paper, scraped out of the tone. Near the top (closest to us, biggest)
+        # each gets a closed maru outline; deeper in, the shapes alone, so the canopy recedes
+        Lf = nd.gaussian_filter(L, 0.8)
+        leaf = back & (Lf > 0.55) & (G_ > B_ + 0.02) & (YY < 520)
+        leaf = nd.binary_opening(leaf, iterations=1)
+        lab, n = nd.label(leaf)
+        area = nd.sum(leaf, lab, np.arange(1, n + 1))
+        keep = np.zeros(n + 1, bool); keep[1:] = (area >= 40) & (area < 2500)
+        leaf = smooth(keep[lab], 1.0)
+        sh.fill(upm(leaf), mode='white')
+        # near the top (closest to us) the light catches single leaves: each blob becomes a drawn leaf, pointed,
+        # along the blob's long axis, with an outline and a midrib
+        lab, n = nd.label(leaf & (YY < 330))
+        rng = np.random.default_rng(120)
+        nleaf = 0
+        for i, sl in enumerate(nd.find_objects(lab), 1):
+            ys, xs = np.nonzero(lab[sl] == i)
+            if len(xs) < 40 or len(xs) > 700:
+                continue
+            ys = ys + sl[0].start; xs = xs + sl[1].start
+            cx, cy = xs.mean(), ys.mean()
+            cov = np.cov(np.vstack([xs, ys])) + np.eye(2) * 1e-3
+            ev, evec = np.linalg.eigh(cov)
+            ax = evec[:, 1]
+            ln = 2.2 * np.sqrt(len(xs)) * rng.uniform(0.9, 1.1)
+            w = ln * 0.42
+            uu = np.linspace(0, 1, 10)
+            cen = np.array([cx, cy]) + ax[None] * (uu[:, None] - 0.5) * ln
+            hw = w * 0.5 * np.sin(np.pi * uu) ** 0.8
+            nrm = np.array([-ax[1], ax[0]])
+            poly = np.vstack([cen + nrm * hw[:, None], (cen - nrm * hw[:, None])[::-1]])
+            pp = rpoly(poly)
+            sh.fill(pp, mode='white')
+            sh.stroke(pp + pp[:1], pen='maru', pressure=0.3, taper=(0, 0), seed=12000 + i)
+            if ln > 14:
+                FR.line(sh, cen[1:8], pen='maru', pressure=0.14, taper=(0.3, 0.8), seed=13000 + i)
+            nleaf += 1
+        # deeper in, leaves are drawn as clusters: the edge of each lit clump and of each lighter mass of foliage
+        # becomes a row of small arcs (the inker's foliage shorthand), lighter with depth
+        deep = leaf & (YY >= 330)
+        lab, n = nd.label(deep)
+        area = nd.sum(deep, lab, np.arange(1, n + 1))
+        keep = np.zeros(n + 1, bool); keep[1:] = area >= 60
+        rng = np.random.default_rng(130)
+        nature.scallops(sh, keep[lab], P, rng, step=(4, 7), bulge=0.4, pressure=0.4, seed=14000)
+        mass = smooth(back & (Lb > 0.45) & (YY < 470) & ~leaf & (HZ > 0.4), 2.0)
+        lab, n = nd.label(mass)
+        area = nd.sum(mass, lab, np.arange(1, n + 1))
+        keep = np.zeros(n + 1, bool); keep[1:] = area >= 150
+        nature.scallops(sh, keep[lab], P, rng, step=(5, 9), bulge=0.45, skip=0.3, pressure=0.32, seed=15000,
+                        keep=lambda Q: geom.normals(Q)[:, 1] < 0.3)
+        # the lit masses' edges: rows of leaf arcs along their lower and outer sides (light comes from above)
+        lab, n = nd.label(litmass)
+        area = nd.sum(litmass, lab, np.arange(1, n + 1))
+        keep = np.zeros(n + 1, bool); keep[1:] = area >= 80
+        nature.scallops(sh, keep[lab], P, np.random.default_rng(131), step=(4, 7), bulge=0.45, skip=0.25,
+                        pressure=0.3, seed=16000, keep=lambda Q: geom.normals(Q)[:, 1] > -0.4)
+        print('canopy leaves', nleaf)
     # the undergrowth's lit leaves: tops only
     lit = back & (Lb > 0.62) & (G_ > B_) & (YY >= 560)
     f = nd.gaussian_filter(lit.astype(np.float32), 1.2)
@@ -664,18 +689,30 @@ ROCK_LIT = [(1350, 940), (1378, 916), (1430, 904), (1462, 906), (1462, 921), (14
             (1356, 990)]
 
 
+# ROCK=helper (default) builds the rocks with nature.rock (faceted planes, plane-border lines, cracks);
+# ROCK=old keeps the round-10 drawing (one graded tone plus form arcs), for comparison
+ROCK = os.environ.get('ROCK', 'helper')
+
+
 def rocks(sh):
     lab, n = nd.label(Z['rock'])
     cx = nd.center_of_mass(Z['rock'], lab, np.arange(1, n + 1))
     keep = np.zeros(n + 1, bool); keep[1:] = [c[1] < 350 for c in cx]
     m = smooth(keep[lab], 2.0)
-    pm_ = upm(m)
-    sh.fill(pm_, mode='white')
-    tone(sh, pm_, level=0.55, lpi=LPI)
     pale = smooth(m & (nd.gaussian_filter(L, 1.5) > 0.55), 1.5)
-    sh.fill(upm(pale), mode='white')
-    prep.ink_outline(sh, upm(pale), pen='maru', pressure=(0.2, 0.4), seed=610)
-    prep.ink_outline(sh, pm_, pen='g_pen', pressure=(0.4, 0.8), seed=600)
+    if ROCK == 'helper':
+        # the small rocks on the left bank: three planes each, the pale tops left as sunlit paper
+        lab2, n2 = nd.label(m)
+        for i in range(1, n2 + 1):
+            nature.rock(sh, lab2 == i, FR, np.random.default_rng(610 + i), planes=3, tones=(0.3, 0.75),
+                        cracks=1, ground_shadow=0.0, sunlit=pale & (lab2 == i), seed=6100 + 100 * i)
+    else:
+        pm_ = upm(m)
+        sh.fill(pm_, mode='white')
+        tone(sh, pm_, level=0.55, lpi=LPI)
+        sh.fill(upm(pale), mode='white')
+        prep.ink_outline(sh, upm(pale), pen='maru', pressure=(0.2, 0.4), seed=610)
+        prep.ink_outline(sh, pm_, pen='g_pen', pressure=(0.4, 0.8), seed=600)
     right_rock(sh)
 
 
@@ -688,7 +725,19 @@ def right_rock(sh):
     # the sunlit band, taken from the reference: warm and light on the rock's face
     Lr = nd.gaussian_filter(L, 1.0)
     band = (Lr > 0.5) & (R_ > B_) & (XX > 1335) & (XX < 1480) & (YY > 895) & (YY < 1010)
-    lit = upm(smooth(nd.binary_closing(band, iterations=1), 0.8)) & rp
+    lit_r = smooth(nd.binary_closing(band, iterations=1), 0.8)
+    lit = upm(lit_r) & rp
+    if ROCK == 'helper':
+        # a boulder in four faceted planes, lit from the upper left; the sunlit band stays paper. Only the
+        # left edge is outlined: the top is under the moss, the bottom in the plants
+        m = nature.poly_mask(ROCK_R, (RH, RW))
+        m = smooth(m, 3.0)
+        nature.rock(sh, m, FR, np.random.default_rng(632), light=(-0.6, -0.8), planes=4, tones=(0.62, 0.92),
+                    cracks=3, ground_shadow=0.0, sunlit=lit_r & m, seed=6300, facets=10,
+                    outline_keep=lambda Q: (Q[:, 0] < 1372) & (Q[:, 1] > 905))
+        prep.ink_outline(sh, lit, pen='maru', pressure=(0.15, 0.3), seed=631, min_len=6)
+        moss_cap(sh, rp, lit)
+        return
     sh.fill(rp, mode='white')
     # a boulder, not a slab: the tone deepens away from the sunlit upper left, so the form turns
     Yp, Xp = np.mgrid[:H, :W]
@@ -711,6 +760,10 @@ def right_rock(sh):
     f = nd.gaussian_filter(rp.astype(np.float32), 1.5)
     prep.ink_contour(sh, f, min_len=20, min_run=6, tol=0.6, simplify_first=True, piece=30, pen='g_pen',
                      pressure=0.7, keep=lambda Q: geom.normals(Q)[:, 0] < -0.25, seed=640)
+    moss_cap(sh, rp, lit)
+
+
+def moss_cap(sh, rp, lit):
     # the mossy bank hangs over the rock's top: paper moss with a clumpy lower edge and its shadow on the rock
     cap = nature.clump_edge(np.asarray(FR.poly(MOSS_CAP, smooth=4)), np.random.default_rng(650), step=(6, 11),
                             radius=(6.0, 12.0), keep=lambda Q: Q[:, 1] > FR.P(0, 895)[1])

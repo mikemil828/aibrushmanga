@@ -243,7 +243,8 @@ def poly_mask(pts, shape):
 
 
 def canopy(sh, lum, mask, fr=None, rng=None, levels=(0.34, 0.5, 0.66, 0.8), tones=(0.58, 0.42, 0.27, 0.12, 0.0),
-           blur=3.0, depth=None, min_area=60, leaf_area=(40, 900), leaf_depth=0.6, leaves=True, seed=34000):
+           blur=3.0, depth=None, min_area=60, leaf_area=(40, 900), leaf_depth=0.6, leaves=True, fade=None,
+           seed=34000):
     """Foliage drawn as leaf clumps, not as a tone map. Reads the reference's lightness `lum` (reference px,
     0..1) inside `mask` and builds the way an inker does it:
 
@@ -258,6 +259,9 @@ def canopy(sh, lum, mask, fr=None, rng=None, levels=(0.34, 0.5, 0.66, 0.8), tone
     `fr` is a Frame (reference px -> page); without it everything is in page px. `depth(y)` is 0 far to 1 near
     (plain arithmetic, so it takes arrays); default 1 everywhere. Returns a dict: counts of 'clumps', 'arcs',
     'leaves', and 'classes' (the class map, reference size, 0 = outside the mask).
+
+    `fade` (an array the size of `lum`, 0..1) multiplies every tone level, for haze or a glow the canopy should
+    thin out toward (1 keeps the level, 0 turns it to paper).
     """
     fr = fr or _Ident
     rng = rng if rng is not None else np.random.default_rng(seed)
@@ -267,12 +271,19 @@ def canopy(sh, lum, mask, fr=None, rng=None, levels=(0.34, 0.5, 0.66, 0.8), tone
     dep = np.clip(np.asarray(depth(yy), np.float32), 0, 1) if depth is not None else np.ones((H, W), np.float32)
     L = nd.gaussian_filter(np.asarray(lum, np.float32), blur)
     lpi = getattr(fr, 'lpi', 60.0)
+    fd = None if fade is None else np.clip(np.asarray(fade, np.float32), 0, 1)
+
+    def lvl(t):
+        if fd is None:
+            return t
+        a = (t * fd).astype(np.float32)
+        return fr.up(a) if hasattr(fr, 'up') else a
     cls = np.where(m, np.digitize(L, levels), -1) + 1                 # 0 outside; 1..n+1 darkest..lightest
     out = dict(clumps=0, arcs=0, leaves=0, classes=cls.astype(np.uint8))
     # the base shade, then each lighter class over it
     sh.fill(fr.upm(m), mode='white')
     if tones[0] > 0.02:
-        _tone(sh, fr.upm(m), tones[0], lpi)
+        _tone(sh, fr.upm(m), lvl(tones[0]), lpi)
     regions = []
     for k in range(1, len(levels) + 1):
         reg = nd.binary_opening(m & (L >= levels[k - 1]), iterations=1)
@@ -286,7 +297,7 @@ def canopy(sh, lum, mask, fr=None, rng=None, levels=(0.34, 0.5, 0.66, 0.8), tone
         reg = clump_edge(reg, rng, radius=(2.5, 5.0)) & m
         sh.fill(fr.upm(reg), mode='white')
         if tones[k] > 0.02:
-            _tone(sh, fr.upm(reg), tones[k], lpi)
+            _tone(sh, fr.upm(reg), lvl(tones[k]), lpi)
         regions.append(reg)
         out['clumps'] += int(keep.sum())
     # leaf arcs on the clump edges: stronger on the middle classes, only on the lower and outer sides
@@ -333,7 +344,7 @@ def canopy(sh, lum, mask, fr=None, rng=None, levels=(0.34, 0.5, 0.66, 0.8), tone
 
 
 def rock(sh, mask, fr=None, rng=None, light=(-0.6, -0.8), planes=4, tones=(0.12, 0.82), rough=0.35, cracks=4,
-         ground_shadow=0.6, sunlit=None, seed=35000):
+         ground_shadow=0.6, sunlit=None, outline_keep=None, facets=0, seed=35000):
     """A rock built from planes, not a tone blob. `mask` is the rock's outline filled (reference px; see
     `poly_mask`), `light` the direction the light comes from, as (x, y) with y negative meaning from above.
 
@@ -346,6 +357,10 @@ def rock(sh, mask, fr=None, rng=None, light=(-0.6, -0.8), planes=4, tones=(0.12,
       under the lower edge on the side away from the light.
     * `sunlit` (an optional mask inside the rock, e.g. a band of sun read from the reference) stays paper with
       only a thin outline.
+    * `facets` > 0 cuts the rock into that many flat facets (try 8 to 14 for a boulder), each lit as one plane,
+      instead of shading the rounded form.
+    * `outline_keep(points) -> bool array` picks which stretches of the outline get inked (an edge hidden under
+      moss or in plants gets none).
     Returns a dict: 'planes' (class map, reference size) and counts of 'cracks' and 'border_lines'.
     """
     fr = fr or _Ident
@@ -368,6 +383,25 @@ def rock(sh, mask, fr=None, rng=None, light=(-0.6, -0.8), planes=4, tones=(0.12,
     lv = np.array([lx, ly, 0.9], np.float32); lv /= np.linalg.norm(lv)
     lam = np.clip((n * lv).sum(2), -1, 1)
     lam = nd.gaussian_filter(lam, 3.0)
+    if facets:
+        # cut the rock into flat facets (Voronoi cells round random seeds): each facet takes the mean normal
+        # of the rounded form under it, tilted a little at random, so its lighting is one value with straight
+        # borders, the way a drawn boulder is a few planes rather than a pillow
+        ys_, xs_ = np.nonzero(m & (dt > 2))
+        if len(xs_) > facets:
+            pick = rng.choice(len(xs_), facets, replace=False)
+            sx, sy = xs_[pick].astype(np.float32), ys_[pick].astype(np.float32)
+            yy_, xx_ = np.nonzero(m)
+            d2 = (xx_[:, None] - sx[None]) ** 2 + (yy_[:, None] - sy[None]) ** 2
+            cell = np.full((H, W), -1, int)
+            cell[yy_, xx_] = np.argmin(d2, 1)
+            for c in range(facets):
+                sel = cell == c
+                if not sel.any():
+                    continue
+                nn = n[sel].mean(0) + rng.normal(0, 0.18, 3) * np.array([1, 1, 0.3])
+                nn /= max(np.linalg.norm(nn), 1e-6)
+                lam[sel] = float(nn @ lv)
     inner = m & (dt > 1)
     lo, hi = np.percentile(lam[inner], [4, 96]) if inner.any() else (-1, 1)
     t = np.clip((lam - lo) / max(hi - lo, 1e-3), 0, 0.999)
@@ -383,6 +417,10 @@ def rock(sh, mask, fr=None, rng=None, light=(-0.6, -0.8), planes=4, tones=(0.12,
             _tone(sh, fr.upm(reg), lvl, lpi)
     # plane borders: thin broken line along every step edge, so planes never meet bare
     for p in range(1, planes):
+        # on dark planes an ink line is lost in the tone: the border is a thin white ridge instead, the way an
+        # inker scratches the lit edge of a dark rock
+        dark_side = tones[1] + (tones[0] - tones[1]) * ((p - 1) / max(planes - 1, 1))
+        bmode, bpr = ('white', 0.22) if dark_side > 0.7 else ('ink', 0.24)
         reg = _smooth(m & (step >= p), 1.5) & m
         for Pl in geom.outlines(nd.gaussian_filter(reg.astype(np.float32), 1.0), 0.5, 18.0):
             Q = geom.resample(Pl, 1.0)[0]
@@ -391,9 +429,9 @@ def rock(sh, mask, fr=None, rng=None, light=(-0.6, -0.8), planes=4, tones=(0.12,
             i = 0
             while i < len(Q) - 3:
                 j = min(i + int(rng.uniform(14, 30)), len(Q) - 1)
-                if inside[i:j + 1].all() and rng.random() > 0.2:
-                    sh.stroke([fr.P(*q) for q in Q[i:j + 1:3]], pen='maru', pressure=0.2 * rng.uniform(0.8, 1.2),
-                              taper=(0.4, 0.6), seed=seed + 300 + out['border_lines'])
+                if inside[i:j + 1].mean() > 0.8 and rng.random() > 0.15:
+                    sh.stroke([fr.P(*q) for q in Q[i:j + 1:3]], pen='maru', pressure=bpr * rng.uniform(0.8, 1.2),
+                              taper=(0.4, 0.6), mode=bmode, seed=seed + 300 + out['border_lines'])
                     out['border_lines'] += 1
                 i = j + 1
     # outline: heavy away from the light, thin and broken toward it
@@ -405,10 +443,13 @@ def rock(sh, mask, fr=None, rng=None, light=(-0.6, -0.8), planes=4, tones=(0.12,
             continue
         nrm = _outward(m, Q, geom.normals(Q))
         away = -(nrm @ ldir)                                         # > 0 on the shade side
+        okq = outline_keep(Q) if outline_keep is not None else np.ones(len(Q), bool)
         i = 0
         while i < len(Q) - 2:
             j = min(i + int(rng.uniform(22, 40)), len(Q) - 1)
             a = float(away[i:j + 1].mean())
+            if okq[i:j + 1].mean() < 0.5:
+                i = j; continue
             if a > 0.0:
                 pen, pr = 'g_pen', 0.45 + 0.4 * min(a, 1.0)
             elif rng.random() > 0.15:
