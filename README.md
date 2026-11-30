@@ -70,7 +70,7 @@ All in `manga/examples/`, each with its own README:
 Every pull request merged into `main` gets a GitHub release (patch bump by default; label a PR `release:minor`,
 `release:major` or `release:skip` to change that). See [Releases](https://github.com/mikemil828/aibrushmanga/releases).
 
-- **Lettering fonts (this PR).** Ten lettering roles (`face=` in `effects.caption`: dialogue, caption, shout, sfx,
+- **Lettering fonts (#14).** Ten lettering roles (`face=` in `effects.caption`: dialogue, caption, shout, sfx,
   sfx_outline, sfx_heavy, japanese, japanese_serif, note, note_light) backed by OFL fonts; Japanese text falls back
   to a kana-capable face automatically.
 - **v0.1.7, 2026-11-30, canopy, rocks and checks (#12).** `nature.canopy` and `nature.rock` (faceted planes),
