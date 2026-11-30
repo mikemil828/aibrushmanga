@@ -54,6 +54,10 @@ BRIM = [(366, 248), (300, 262), (232, 298), (186, 344), (158, 400), (152, 452), 
         (988, 400), (944, 340), (872, 290), (806, 244)]
 MOUTH = [(556, 641), (600, 630), (652, 616), (654, 640), (626, 663), (590, 671), (563, 661)]
 NOSE = [(574.0, 600.0), (576.5, 605.0), (578.0, 610.0)]      # the nose: one short tick
+BLOSSOMZ = [[(0, 0), (345, 0), (345, 236), (250, 288), (165, 370), (150, 470), (180, 520), (230, 560), (240, 600),
+             (150, 720), (0, 820)],
+            [(800, 0), (1184, 0), (1184, 800), (1075, 800), (1010, 610), (962, 560), (1008, 452), (944, 334),
+             (812, 250)]]
 HAT_C = (585.0, 330.0, 430.0, 250.0)        # the brim's weave rings: centre and radii of the outer ring
 BLUSHZ = {'left': [(470, 590), (535, 588), (528, 625), (470, 628)], 'right': [(635, 552), (700, 548), (700, 590),
                                                                            (635, 595)]}
@@ -76,5 +80,5 @@ if __name__ == '__main__':
                         Lr=Lr, V=V.astype(np.float32), Vplain=Vplain.astype(np.float32), face=face_m,
                         hairz=poly(HAIRZ) & ~face_m, dotz=poly(DOTZ),
                         blush=poly(BLUSHZ['left']) | poly(BLUSHZ['right']), skirt=poly(SKIRT),
-                        crown=poly(CROWN), mouth=poly(MOUTH), brim=poly(BRIM) & ~poly(CROWN))
+                        crown=poly(CROWN), mouth=poly(MOUTH), blossomz=poly(BLOSSOMZ[0]) | poly(BLOSSOMZ[1]), brim=poly(BRIM) & ~poly(CROWN))
     print('parts.npz')

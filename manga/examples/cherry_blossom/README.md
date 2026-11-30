@@ -27,6 +27,11 @@ redraw it with pens and tone rather than translate colour:
   brim as rings of short maru strokes round the crown.
 - The hair is a black mass where the reference is black, with the shine scraped out as white strands (light
   ridges), as in Michael's hair sheet. The sheer skirt gets the same white streaks for its pleats.
+- Small blossoms the traced lines miss (`blossoms.py`, round 2, from Michael's sakura sheet): found as a small
+  dark heart ringed by white petals, each drawn as a five-petal flower with notched tips, seams, stamens with dot
+  tips and a light heart tone, front to back so overlapping flowers read as one cluster.
+- The straw brim (round 2, from Michael's hat sheet): rings of short dashes round the crown, each ring staggered
+  against the last like plaited straw; the traced texture inside the brim is dropped, its scalloped edge kept.
 - Fallen petals on the path: the small paper ovals of the reference, scraped out of the ground tone.
 
 Lessons:

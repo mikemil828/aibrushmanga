@@ -39,6 +39,7 @@ from scipy import ndimage as nd
 from manga import Sheet, Frame, tone, trace, effects, face
 from geo import *
 import prep as zones
+import blossoms
 
 FR = Frame((W, H), (RW, RH), (M, M), S, lpi=LPI)
 PANEL = [(M, M), (M + PW, M), (M + PW, M + PH), (M, M + PH)]
@@ -92,7 +93,7 @@ BL = nd.gaussian_filter((VPP < BLACK).astype(np.float32), 1.2) > 0.5          # 
 # hair: a near-black dot tone with its pinholes, not a black slab, so the strands read; solid only at the darkest
 # black hair the way Michael's hair sheet draws it: a solid black mass (where the reference is black) with the
 # shine scraped out as white strands, the rest a dark tone; the black's edge smoothed so it has no ragged islands
-BL = np.where(HAIRZ, nd.gaussian_filter(VPP, 3) < 0.08, BL)
+BL = np.where(HAIRZ, nd.gaussian_filter(VPP, 3) < 0.12, BL)   # the bangs' near-black too: one mass, no grey holes
 # the skirt is black where the reference is, with its edge eased (no ragged islands), pleat streaks scraped out
 BL = np.where(SKIRT, nd.gaussian_filter(VPP, 4) < 0.075, BL)
 IRIS = {k: ellipse(v[:2], v[2], v[3]) for k, v in zones.IRIS.items()}
@@ -109,6 +110,9 @@ LINES &= ~nd.binary_dilation(IRIS_ALL, iterations=2) & ~BLUSH & ~(DOTZ & ~EYEBOX
 # inside the hair the screen is dark too: only long strand lines count there
 LINES = (LINES & ~HAIRZ) | (long_((Rd > 0.13) & HAIRZ, 45) & HAIRZ)
 # white strands in the hair
+# inside the straw brim the woven rings replace the traced texture; its scalloped edge stays traced
+BRIM_IN = nd.binary_erosion(BRIM, iterations=int(7 * S)) & ~HAIRZ
+LINES &= ~BRIM_IN
 # white strands in the hair and the light streaks of the sheer skirt
 GLINT = long_(((Rl > 0.11) & HAIRZ | (Rl > 0.08) & SKIRT) & (nd.gaussian_filter(Lp, 4) < 0.5), 40)
 # ---- fallen petals on the path: the small paper ovals in the ground's stipple, scraped back to paper
@@ -146,31 +150,36 @@ for j, s in enumerate(nd.find_objects(lab), 1):
 BLUSH_L = big((Rd > 0.06) & BLUSH & (Ls < 0.75), 25)
 
 
+_lines_r = np.asarray(Image.fromarray(LINES.astype(np.uint8) * 255).resize((RW, RH), Image.BILINEAR)) > 60
+FLOWERS = blossoms.find(Lr, P['blossomz'], _lines_r)
+
+
 def weave(sh):
-    """The straw brim as rings of short maru strokes round the crown, only on the brim and only where its value
-    is a tone (the reference's lit part is lighter: there the rings are thinner and broken more often)."""
+    """The straw brim woven as on Michael's hat sheet: rings round the crown made of short dashes, each ring's
+    dashes staggered against the last like plaited straw, so the brim reads as weave and not as scribble. Dash
+    weight follows the value (heavier in the brim's shade); only on the brim, not over its traced lines."""
     cx, cy, rx, ry = zones.HAT_C
-    vis = BRIM & (VP < 0.93) & ~nd.binary_dilation(LINES, iterations=2)
+    vis = BRIM & (VP < 0.95) & ~nd.binary_dilation(LINES, iterations=3)
     rng = np.random.default_rng(11)
-    th = np.linspace(-np.pi, np.pi, 1400)
-    for t in np.arange(0.36, 1.0, 4.2 / ry):
-        wob = 1 + 0.004 * np.sin(th * rng.integers(5, 11) + rng.uniform(0, 6))
-        x = (cx + t * rx * wob * np.cos(th)) * S
-        y = (cy + t * ry * wob * np.sin(th)) * S
-        ok = vis[np.clip(y.astype(int), 0, PH - 1), np.clip(x.astype(int), 0, PW - 1)]
-        i = 0
-        while i < len(th) - 1:
-            if not ok[i]:
-                i += 1; continue
-            n = int(rng.integers(14, 34))                          # a hand-length stroke, then a small gap
-            j = i
-            while j < min(i + n, len(th) - 1) and ok[j + 1]:
-                j += 1
-            if j - i >= 4:
-                v = VP[int(np.clip(y[(i + j) // 2], 0, PH - 1)), int(np.clip(x[(i + j) // 2], 0, PW - 1))]
-                pr = float(np.clip(0.32 + (0.85 - v) * 1.4, 0.22, 0.7))
-                sh.stroke([(x[q] + M, y[q] + M) for q in range(i, j + 1, 3)], pen='maru', pressure=pr)
-            i = j + int(rng.integers(1, 4))
+    for ring, t in enumerate(np.arange(0.36, 1.0, 3.6 / ry)):
+        circ = 2 * np.pi * t * (rx + ry) / 2                     # ref px round this ring
+        n = int(circ / 1.2)
+        th = np.linspace(-np.pi, np.pi, n, endpoint=False)
+        x = (cx + t * rx * np.cos(th)) * S
+        y = (cy + t * ry * np.sin(th)) * S
+        xi, yi = np.clip(x.astype(int), 0, PW - 1), np.clip(y.astype(int), 0, PH - 1)
+        ok = vis[yi, xi]
+        dash, gap = 7, 2                                         # samples: about 8 and 2.5 ref px
+        phase = (ring % 2) * (dash + gap) // 2 + int(rng.integers(0, 2))
+        for i0 in range(-phase, n, dash + gap):
+            i1 = i0 + dash + int(rng.integers(-1, 2))
+            idx = [i for i in range(max(i0, 0), min(i1, n))]
+            if len(idx) < 4 or not ok[idx].all():
+                continue
+            v = VP[yi[idx[len(idx) // 2]], xi[idx[len(idx) // 2]]]
+            pr = float(np.clip(0.3 + (0.9 - v) * 2.0, 0.25, 0.85))
+            sh.stroke([(x[q] + M, y[q] + M) for q in idx[::2] + [idx[-1]]], pen='maru', pressure=pr,
+                      taper=(0.12, 0.12))
 
 
 def draw(sh):
@@ -180,8 +189,10 @@ def draw(sh):
         lv = np.clip((PAPER - VP) / (PAPER - BLACK), 0, 1)
         lv = np.where(FACE & ~MOUTH, np.where(VP < 0.6, lv, 0), lv)  # skin paper, only real shadow toned
         lv = np.where(BLUSH | (EYEBOX & FACE), 0, lv)
-        lv = np.where(HAIRZ, np.minimum(lv, 0.95), lv)
-        lv = np.where(BRIM, lv * 0.6, lv)                             # the weave lines carry the rest
+        # in the hair the tone darkens smoothly into the black mass (blend rule): lift it toward the black nearby
+        near_black = nd.gaussian_filter((BL & HAIRZ).astype(np.float32), 10)
+        lv = np.where(HAIRZ & (VP < 0.5), np.minimum(np.maximum(nd.gaussian_filter(lv, 3), 0.97 * np.clip(near_black * 2.2, 0, 1)), 0.97), lv)
+        lv = np.where(BRIM, lv * 0.8, lv)                             # the weave lines carry the rest
         tone(sh, full((lv > 0.02) & ~BL), level=full(lv.astype(np.float32)), lpi=LPI)
         sh.fill(full(nd.gaussian_filter(GROUND_PETALS.astype(np.float32), 1.2) > 0.45), mode='white')
         # 2. the true blacks
@@ -194,20 +205,32 @@ def draw(sh):
             sh.fill(full(nd.gaussian_filter(GLINT.astype(np.float32), 0.8) > 0.35), mode='white')
         # 4. ink lines with the reference's widths
         trace.ink_line_art(sh, full(LINES & ~BL), pens=('maru', 'g_pen'), split_mm=0.22, weight=1.0, even=0.4)
+        # 4b. the small blossoms the traced lines miss, drawn one by one
+        with sh.part('background'):
+            blossoms.draw(sh, FLOWERS, FR.P, S, (RH, RW), (H, W),
+                          heart_tone=lambda m: tone(sh, m, level=0.12, lpi=LPI))
         # 5. eyes
         with sh.part('eyes'):
             for k in IRIS:
                 face.manga_iris(sh, full(IRIS_VIS[k]), pupil=full(PUPIL[k]),
-                                lights=None, solid=0.16, fade=0.8, peak=0.74, pupil_r=0.001, sparkles=0,
+                                lights=None, solid=0.14, fade=1.05, peak=0.72, pupil_r=0.001, sparkles=0,
                                 rim=0.8, seed=3)
                 face.ink_shape(sh, full(PUPIL[k] & IRIS_VIS[k]), sigma=1.2)
                 sh.fill(full(LIGHT[k]), mode='white')
+                # a second, small catch-light low on the far side, as on Michael's eye sheet
+                ix, iy, irx, iry = zones.IRIS[k]
+                sh.fill(full(ellipse((ix + 0.42 * irx, iy + 0.40 * iry), 2.6, 2.2) & IRIS_VIS[k]), mode='white')
             face.ink_shape(sh, full(LASH), sigma=1.3)
         # 6. freckles, dots and blush
         with sh.part('face'):
             for cx, cy, r in DOTS:
                 rr = max(r * 0.9, 1.6)
                 sh.fill(full(((XX - cx) ** 2 + (YY - cy) ** 2) <= rr * rr))
+            # the blouse button: a paper disc with one round line (read at 6x)
+            th = np.linspace(0, 2 * np.pi, 40)
+            sh.fill(full(ellipse((599, 864), 11, 12)), mode='white')
+            sh.stroke(FR.pts(np.column_stack([599 + 11 * np.cos(th), 864 + 12 * np.sin(th)])), pen='g_pen',
+                      pressure=0.42, taper=(0, 0))
             sh.stroke(FR.pts(zones.NOSE), pen='g_pen', pressure=0.35, taper=(0.3, 0.6))
             trace.ink_line_art(sh, full(BLUSH_L), pens=('maru', 'maru'), split_mm=9, weight=0.9, min_px=1.1)
     effects.border(sh, PANEL)

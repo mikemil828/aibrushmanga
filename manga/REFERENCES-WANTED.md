@@ -10,15 +10,15 @@ before the next round instead of after it. Move a line to "Got it" when a refere
 | Rocks and stone | Smooth tone blob with no planes or cracks | A rock close-up with clear light and shade, and an inked rock if you have one | 2026-11-29 |
 | Small far signs and distant detail | Lost in glow or noise | A crop of the far signs at full size | 2026-11-29 |
 | Vehicles | Drawn as flat cutouts; planes only after several rounds | A car from three angles (front, side, three-quarter) | 2026-11-29 |
-| Cherry blossom clusters | Small flowers among the stippled ones lose their outlines and read as white blobs | A close-up of a blossom cluster inked in the same look (flowers at a few sizes) | 2026-11-30 |
-| Straw-hat weave | Drawn as rings of short strokes; reads as scribble, not weave | A close-up of a straw brim in the same look | 2026-11-30 |
 
 ## Got it
 
-Arrived 2026-11-30 (hair sheet, head angles, hand poses), not yet used in a drawing:
+Arrived 2026-11-30 (hair sheet, head angles, hand poses, sakura sheet, straw-hat sheet, eye sheet):
 
 | What is hard | What went wrong | Reference that would help | Added |
 |-|-|-|-|
 | Profile and extreme angles of a head | Far cheek straight, side lock a slab, eye too small | A turnaround sheet of the character (front, three-quarter, side, back) | 2026-11-29 |
 | Hands | Traced hands read as shapes, not anatomy | Hands in a few poses (open, fist, holding a cup or pen) | 2026-11-29 |
 | Hair as flow | Strands are uniform; no clumps or tapered locks | An inked hair sample at close range | 2026-11-29 |
+| Cherry blossom clusters | Small flowers among the stippled ones lose their outlines and read as white blobs | A close-up of a blossom cluster inked in the same look (flowers at a few sizes) | 2026-11-30 |
+| Straw-hat weave | Drawn as rings of short strokes; reads as scribble, not weave | A close-up of a straw brim in the same look | 2026-11-30 |
