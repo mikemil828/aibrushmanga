@@ -1,3 +1,6 @@
 ref.png: supplied by mikemil828 (the owner of this fork) as the reference for this example. All rights reserved.
 It is not covered by the AGPL-3.0 license of the code in this repository. You may use it only to run this
 example; do not redistribute it or reuse it elsewhere.
+
+ref-manga.png (the street redrawn in manga style) and taxi-sheet.png (taxi model sheet) are Michael's own
+ComfyUI-generated images, all rights reserved, committed as references for this example only.

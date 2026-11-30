@@ -27,7 +27,7 @@ def closeup(panel, ref, box, height=900):
 
 if __name__ == '__main__':
     panel = Image.open(sys.argv[1]).convert('RGB')
-    ref = Image.open('ref.png').convert('RGB')
+    ref = Image.open(os.environ.get('REF', 'ref.png')).convert('RGB').resize((1920, 1080), Image.LANCZOS)
     out = sys.argv[2]
     os.makedirs(out, exist_ok=True)
     for k in (sys.argv[3:] or AREAS):

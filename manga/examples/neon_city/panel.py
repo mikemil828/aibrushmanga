@@ -45,6 +45,14 @@ BLACK = 0.08
 
 ref = np.asarray(Image.open('ref.png').convert('RGB'), np.float32) / 255
 L = ref.mean(2)
+if os.environ.get('LSRC') == 'manga':
+    # the redrawn published-manga reference is the tone source; its dot screen is blurred away
+    _m = np.asarray(Image.open('ref-manga.png').convert('L').resize((RW, RH), Image.LANCZOS), np.float32) / 255
+    L = nd.gaussian_filter(_m, 2.0)
+    MAXC = nd.gaussian_filter(_m, 1.0)
+    RAWL = _m
+else:
+    MAXC = ref.max(2)
 R_, G_, B_ = ref[..., 0], ref[..., 1], ref[..., 2]
 MN = ref.min(2)
 Z = dict(np.load('zones.npz'))
@@ -103,7 +111,7 @@ def level_map():
     # sky: a soft gradation, not steps
     Ls = nd.gaussian_filter(L, 3)
     sky = back & ~far
-    lv[sky] = np.clip(0.9 - 1.6 * Ls, 0.1, 0.72)[sky]
+    lv[sky] = (np.clip(1.05 - 1.35 * Ls, 0.0, 0.8) if os.environ.get('LSRC') == 'manga' else np.clip(0.9 - 1.6 * Ls, 0.1, 0.72))[sky]
     # far city: flat, a step darker than the sky round it; its lit windows paper
     lv[far] = 0.62
     # the end of the street: drawn towers, dark at the top and dissolving into the glow toward the street
@@ -135,7 +143,7 @@ def level_map():
     # near the viewer the wet road is dark and the neon reflections stand in it as light vertical streaks:
     # two values only, so the streaks read as streaks and not as a grey wash
     # (the neon colours are saturated, so their brightest channel finds them better than lightness)
-    Lst = nd.gaussian_filter(ref.max(2), (14, 1.4))
+    Lst = nd.gaussian_filter(MAXC, (14, 1.4))
     near = road & (YY > 700) & ~stripes
     streak = near & (Lst > 0.52)
     lv[near] = np.select([Lst[near] > 0.68, Lst[near] > 0.52, Lst[near] > 0.36], [0.0, 0.14, 0.5], 0.8)
@@ -179,7 +187,7 @@ def level_map():
         blk &= ~m
         lv[m] = t
     # a lit window is a light source: read by its brightest channel (an orange room is bright, not mid-grey)
-    Mw = nd.gaussian_filter(ref.max(2), 1.5)
+    Mw = nd.gaussian_filter(MAXC, 1.5)
     for q in (st.FGR_WINDOW, st.FGL_WINDOW):
         wm = rpoly(q)
         lv[wm] = np.select([Mw[wm] > 0.93, Mw[wm] > 0.75, Mw[wm] > 0.5], [0.07, 0.16, 0.3], 0.5)
@@ -264,6 +272,10 @@ def lattice(sh):
 
 
 STOCK = ((0.25, 0.0), (0.4, 0.12), (0.52, 0.26), (0.64, 0.42), (0.72, 0.58), (0.8, 0.72), (2.0, 0.84))
+if os.environ.get('LSRC') == 'manga':
+    # the redrawn reference's dot screen is its own coverage (1 - value): cut stock tones close to it
+    STOCK = ((0.12, 0.0), (0.2, 0.1), (0.28, 0.2), (0.36, 0.28), (0.44, 0.36), (0.52, 0.44), (0.6, 0.52),
+             (0.68, 0.6), (0.76, 0.68), (0.84, 0.76), (2.0, 0.84))
 _SEGS = None
 
 
@@ -486,6 +498,59 @@ def taxi(sh):
     return 1
 
 
+# Taxi v2: a Crown Comfort-type sedan read from the model sheet (taxi-sheet.png) and placed where the redrawn
+# reference puts it (reference px): roof lamp, three glass areas, checkered stripe along the doors, steel wheels
+T2_OUT = [(819, 790), (821, 780), (826, 775), (852, 765), (862, 760), (870, 750), (905, 751), (912, 757), (925, 765),
+          (936, 767), (952, 769), (958, 778), (957, 792), (950, 798), (822, 798)]
+T2_ROOF = [(862, 760), (870, 750), (905, 751), (911, 757), (868, 760)]
+T2_TRUNK = [(821, 780), (826, 775), (852, 765), (862, 762), (860, 773), (830, 778)]
+T2_GLASS = [(860, 779), (861, 765), (869, 761), (905, 762), (912, 779)]
+T2_WSHIELD = [(903, 763), (910, 756), (924, 765), (913, 779), (905, 773)]
+T2_HOOD = [(913, 780), (925, 766), (952, 769), (958, 778), (951, 788), (914, 783)]
+T2_WHEELS = [(848, 797, 7.5), (921, 799, 8.5)]
+
+
+def taxi2(sh):
+    poly = lambda q, smooth=0: FR.poly(q, smooth=smooth)
+    body = poly(T2_OUT)
+    sh.fill(poly([(820, 799), (960, 799), (963, 808), (824, 812)], smooth=5))                 # shadow on the road
+    sh.fill(body, mode='white')
+    tone(sh, body, level=0.3, lpi=LPI)                                                      # painted side, light grey
+    for q, lv in ((T2_ROOF, 0.0), (T2_TRUNK, 0.1), (T2_HOOD, 0.12), (T2_WSHIELD, 0.0)):
+        m = poly(q) & body
+        sh.fill(m, mode='white')
+        if lv:
+            tone(sh, m, level=lv, lpi=LPI)
+    gl = poly(T2_GLASS) & body
+    sh.fill(gl, mode='white'); sh.fill(gl)                                                  # the side glass, black
+    for k, (a, b) in enumerate((((863, 776), (867, 767)), ((889, 776), (894, 767)))):        # glass glints
+        sh.stroke([P(*a), P(*b)], pen='maru', pressure=0.8, mode='white', taper=(0.3, 0.3), smooth=False, seed=44000 + k)
+    for k, (a, b) in enumerate((((881, 762), (882, 779)), ((904, 762), (908, 779)))):        # pillars
+        sh.stroke([P(*a), P(*b)], pen='maru', pressure=0.9, mode='white', taper=(0, 0), smooth=False, seed=44010 + k)
+    # checkered stripe along the doors (from the model sheet): 3 px squares, alternate black and paper
+    for i, x in enumerate(np.arange(866, 940, 3.0)):
+        if i % 2 == 0:
+            y0 = 783.5 + (x - 866) * 0.04
+            sh.fill(FR.poly([(x, y0), (x + 3, y0 + 0.1), (x + 3, y0 + 2.8), (x, y0 + 2.7)], smooth=0))
+    for k, q in enumerate((T2_TRUNK, T2_GLASS, T2_WSHIELD, T2_HOOD, T2_ROOF)):
+        FR.line(sh, q + q[:1], pen='maru', pressure=0.4, taper=(0, 0), seed=44100 + k)
+    FR.line(sh, [(821, 787), (890, 788), (955, 790)], pen='maru', pressure=0.55, taper=(0, 0), seed=44200)   # belt
+    FR.line(sh, [(881, 783), (882, 797)], pen='maru', pressure=0.35, seed=44210)               # door seam
+    FR.line(sh, [(955, 772), (957, 780), (954, 791)], pen='maru', pressure=0.8, mode='white', taper=(0.3, 0.3), seed=44220)
+    for k, (x, y, r) in enumerate(T2_WHEELS):
+        sh.fill(FR.disc((x, y - 1), r + 1.8))                                               # arch and tyre
+        sh.fill(FR.disc((x, y), r * 0.62), mode='white')                                    # steel wheel
+        tone(sh, FR.disc((x, y), r * 0.62), level=0.25, lpi=LPI)
+        sh.fill(FR.disc((x, y), r * 0.2))                                                   # hub
+    sh.fill(FR.disc((954, 788), 2.6), mode='white')                                         # headlamp
+    lamp = [(878, 752), (878, 748), (881, 742.5), (889, 742.5), (892, 748), (892, 752)]      # TAXI roof lamp
+    sh.fill(FR.poly(lamp, smooth=3), mode='white'); FR.line(sh, lamp, pen='maru', pressure=0.5)
+    sh.fill(FR.poly([(876, 751.5), (894, 751.5), (894, 754), (876, 754)], smooth=0))
+    Q = np.array(T2_OUT + T2_OUT[:1], float)
+    sh.stroke(FR.pts(Q), pen='g_pen', pressure=0.42, taper=(0, 0), smooth=False, seed=44500)
+    return 1
+
+
 def umbrellas(sh):
     n = 0
     dark = nd.gaussian_filter(L, 0.8) < 0.2
@@ -606,7 +671,7 @@ def shopdetail(sh):
         FR.line(sh, hem, pen='maru', pressure=0.45, taper=(0.2, 0.2), seed=39250 + k)
         n += 2
     # shop fronts: glass paper with the goods in light tone, a frame and mullions
-    Mx = nd.gaussian_filter(ref.max(2), 1.5)
+    Mx = nd.gaussian_filter(MAXC, 1.5)
     for k, ((x0, y0, x1, y1), mull) in enumerate(st.SHOPFRONTS):
         m = np.zeros((RH, RW), bool); m[y0:y1, x0:x1] = True
         m &= ~signs & ~rpoly(st.LIGHTBOX)
@@ -791,6 +856,26 @@ def reflections(sh):
     return n
 
 
+def line_mask():
+    """The reference's drawn lines apart from its dot screen: dark pixels that survive an opening with a 15 px line
+    in some direction (dots are 2 px, lines are long), minus the dense dark places, which are black areas."""
+    dark = RAWL < 0.3
+    out = np.zeros_like(dark)
+    for a in np.linspace(0, np.pi, 12, endpoint=False):
+        k = np.zeros((15, 15), bool)
+        for t in np.linspace(-7, 7, 60):
+            k[int(round(7 + t * np.sin(a))), int(round(7 + t * np.cos(a)))] = True
+        out |= nd.binary_opening(dark, structure=k)
+    dense = nd.gaussian_filter(dark.astype(np.float32), 3) > 0.6
+    return out & ~dense
+
+
+def inklines(sh):
+    m = line_mask()
+    n, beta = trace.ink_line_art(sh, upm(m), pens=('maru', 'g_pen'), min_len_px=14, seed=41000, weight=1.0, even=0.6)
+    return n
+
+
 def ruled(sh):
     bld = build | fg
     fgl = rpoly(prep_.FG_LEFT)                  # drawn by hand in near_left()
@@ -840,7 +925,9 @@ def draw(sh, parts=('base', 'sky', 'neon', 'ruled', 'cross', 'wires', 'furniture
             out['lattice'] = lattice(sh)
         if 'neon' in parts:
             out['neon'] = neon(sh)
-        if 'ruled' in parts:
+        if 'ruled' in parts and os.environ.get('LSRC') == 'manga':
+            out['inklines'] = inklines(sh)           # the redrawn reference's own lines, inked
+        elif 'ruled' in parts:
             out['ruled'] = ruled(sh)
         if 'ruled' in parts:
             out['shops'] = shopdetail(sh)
@@ -861,7 +948,7 @@ def draw(sh, parts=('base', 'sky', 'neon', 'ruled', 'cross', 'wires', 'furniture
         if 'taxi' in parts:
             out['reflections'] = reflections(sh)
         if 'taxi' in parts:
-            out['taxi'] = taxi(sh)
+            out['taxi'] = taxi2(sh) if os.environ.get('LSRC') == 'manga' else taxi(sh)
         if 'people' in parts:
             out['people'] = umbrellas(sh)
         if 'rain' in parts and lvp is not None:
@@ -880,7 +967,7 @@ def main():
         a, b = P(x0, y0), P(x1, y1)
         box = tuple(int(v) for v in (*a, *b))
         crop = sh.image().crop(box)
-        rc = Image.open('ref.png').convert('RGB').crop((int(x0), int(y0), int(x1), int(y1))).resize(crop.size)
+        rc = Image.open('ref-manga.png' if os.environ.get('LSRC') == 'manga' else 'ref.png').convert('RGB').resize((RW, RH)).crop((int(x0), int(y0), int(x1), int(y1))).resize(crop.size)
         im = Image.new('RGB', (crop.width * 2 + 10, crop.height), 'white')
         im.paste(rc, (0, 0)); im.paste(crop, (crop.width + 10, 0))
         im.save(os.environ.get('OUT', 'frag.png'))

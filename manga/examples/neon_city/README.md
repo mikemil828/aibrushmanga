@@ -77,3 +77,16 @@ Round 5:
 - Potted plants re-read (bigger) and drawn as a lumpy dark mass with lit leaf clumps on top and a G-pen edge.
 
 Still weak: the small far signs between the towers are lost in the glow.
+
+## v2: from the redrawn reference (2026-11-30)
+
+`LSRC=manga python3 panel.py` draws the panel from `ref-manga.png` (the street redrawn in the published-manga look).
+Tone comes from the reference's blurred dot screen, cut in stock steps close to its coverage; its drawn lines are
+extracted (dark pixels surviving a 15 px line opening, dense dark places left to the black areas) and inked with
+`trace.ink_line_art`; the sky is a gradation with the reference's clouds as paper. The taxi is rebuilt from
+`taxi-sheet.png` (`taxi2`: lamp, glass areas, checkered door stripe, steel wheels). Hand data from v1 still fits the
+layout. Without `LSRC` the v1 look is drawn. Review: `REF=ref-manga.png python3 review.py panel.png outdir`.
+
+Weak spots of v2: much flatter than the reference (its line weight and dark crosshatch are lost, walls are one even
+screen); the near buildings are still v1's hand shapes, blocky beside the reference's detail; the road is too light
+in the far half; the extracted lines wobble and break on thin frames; sign glyphs are only outlined, not redrawn.

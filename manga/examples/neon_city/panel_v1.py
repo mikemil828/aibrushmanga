@@ -1,0 +1,897 @@
+"""A single wide manga panel drawn from the neon-city reference (ref.png, 1920 x 1080): a rainy shopping street at
+night seen from above, neon signs on both sides, a crosswalk with umbrellas and a taxi, a starry sky. A test of an
+urban environmental scene.
+
+Decided before drawing:
+  * One wide panel on a landscape sheet, 8 px/mm, 10 mm margins: the reference maps in at x1.433.
+  * Primary: the street running to its bright vanishing point, with the crosswalk, the taxi and the umbrellas in
+    the middle; the neon signs that frame it on both sides. Secondary: the building faces and their lit windows.
+    Background: the sky and the far city, broad and soft.
+  * Night in black and white: the light sources (signs, windows, shop fronts, the glow down the street) are paper;
+    everything else is tone stepped by the reference's value. Solid black only where the reference is black
+    (blurred lightness < BLACK: the two foreground buildings, the near road, a few deep facades).
+  * Buildings are ruled, not traced: their edges are read from the reference as vertical, horizontal and
+    vanishing-point lines (city.ruled_lines) and inked with a ruler-straight maru pen; the skyline and the main
+    corners are hand data, heavier, with a G-pen weight on the foreground buildings.
+  * Neon: the sign face a mid tone, the tubes (glyphs and border) scraped to paper with a thin outline, and a soft
+    glow: the tone around each sign thins out toward it. Glyphs are the reference's shapes, nothing readable added.
+  * Lit windows paper with their mullions ruled; the furniture inside as a light tone. Shop fronts the same.
+  * Sky a soft gradation tone, lighter along the Milky Way and in the clouds; stars scraped white, the brightest
+    with a small cross. The far city a flat tone with white window dots.
+  * Wet road: tone smeared downward so the neon reflections become vertical streaks of paper; the lane lines and
+    the crosswalk paper with ruled edges.
+  * Wires, poles, lamps and traffic lights drawn: wires as long maru curves traced from the reference's thin dark
+    lines; poles with a G-pen. The taxi and the pedestrians with umbrellas are hand polygons.
+  * Rain over everything last: short slanted streaks, white over dark, hairline ink over light.
+"""
+import os, sys, time
+os.chdir(os.path.dirname(os.path.abspath(__file__)))
+import numpy as np
+from PIL import Image
+from scipy import ndimage as nd
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..'))
+from manga import Sheet, Frame, tone, effects, geom, city, trace, PENS
+import street as st
+import prep as prep_
+
+W, H, PPM = 2912, 1708, 8.0
+OX, OY = 80, 80
+RW, RH = 1920, 1080
+S = 2752 / RW
+LPI = 60
+PANEL = [(OX, OY), (OX + 2752, OY), (OX + 2752, OY + 1548), (OX, OY + 1548)]
+VP = (1062, 470)
+BLACK = 0.08
+
+ref = np.asarray(Image.open('ref.png').convert('RGB'), np.float32) / 255
+L = ref.mean(2)
+R_, G_, B_ = ref[..., 0], ref[..., 1], ref[..., 2]
+MN = ref.min(2)
+Z = dict(np.load('zones.npz'))
+YY, XX = np.mgrid[:RH, :RW]
+
+FR = Frame((W, H), (RW, RH), (OX, OY), S, lpi=LPI)
+up, upm, P, lay = FR.up, FR.upm, FR.P, FR.lay
+SIGN_VARIANT = os.environ.get('SIGN', 'glow')
+
+
+def smooth(m, s=1.0):
+    return nd.gaussian_filter(np.asarray(m, np.float32), s) > 0.5
+
+
+def steps(Lb):
+    """Tone level by the reference's value, in flat steps (as tone is cut from stock sheets)."""
+    return np.select([Lb < 0.14, Lb < 0.22, Lb < 0.32, Lb < 0.45, Lb < 0.6, Lb < 0.74],
+                     [0.8, 0.66, 0.52, 0.38, 0.24, 0.12], 0.0)
+
+
+# ------------------------------------------------------------------ zones derived here
+back, far, signs, tubes, lit, road, fg = (Z[k] for k in ('back', 'far', 'signs', 'tubes', 'lit', 'road', 'fg'))
+sign_lab, n_signs = nd.label(signs)
+build = ~back & ~road & ~fg            # building faces, shop fronts, poles: everything between sky and street
+shops = nd.binary_closing(lit, iterations=6) & build & (YY > 520) & ~signs & (np.abs(XX - VP[0]) > 120)
+
+
+def rpoly(pts):
+    from PIL import ImageDraw
+    im = Image.new('L', (RW, RH), 0)
+    ImageDraw.Draw(im).polygon([tuple(p) for p in pts], fill=1)
+    return np.asarray(im, bool)
+
+
+cw = np.zeros((RH, RW), bool)
+for q in st.CROSSWALKS:
+    cw |= rpoly(q)
+towers = rpoly(st.TOWERS) & (XX > 985) & (XX < 1175) & (YY < 470)
+far = far & ~((XX > 985) & (XX < 1175) & (YY < 470))       # the end of the street is drawn, not detected
+far_band = rpoly([(952, st.FAR_BAND[0] - 2), (1140, st.FAR_BAND[0] - 2), (1142, st.FAR_BAND[1] + 2),
+                  (948, st.FAR_BAND[1] + 2)])
+stripes = np.zeros((RH, RW), bool)
+for q in st.crosswalk_stripes():
+    stripes |= rpoly(q)
+stripes &= cw
+# the neon's coloured reflections on the wet road run over the crossings (review: the stripes covered them):
+# saturated, bright, smeared downward like the streaks they are
+_sat = nd.gaussian_filter(ref.max(2) - ref.min(2), (10, 1.5))
+crossrefl = (_sat > 0.28) & (nd.gaussian_filter(ref.max(2), (10, 1.5)) > 0.5) & cw
+crossrefl = nd.binary_opening(crossrefl, iterations=2)
+
+
+def level_map():
+    """The panel's tone levels and its solid black, both in reference px."""
+    lv = np.zeros((RH, RW), np.float32)
+    # sky: a soft gradation, not steps
+    Ls = nd.gaussian_filter(L, 3)
+    sky = back & ~far
+    lv[sky] = np.clip(0.9 - 1.6 * Ls, 0.1, 0.72)[sky]
+    # far city: flat, a step darker than the sky round it; its lit windows paper
+    lv[far] = 0.62
+    # the end of the street: drawn towers, dark at the top and dissolving into the glow toward the street
+    tw = towers & back
+    lv[tw] = np.clip(0.66 - 0.66 * np.clip((YY[tw] - 345) / 85, 0, 1) ** 0.8, 0.0, 0.66)
+    hz = back & ~tw & (XX > 985) & (XX < 1175) & (YY > 330)
+    lv[hz] = np.minimum(lv[hz], np.clip((440 - YY[hz]) / 110, 0, 1) * 0.45)
+    # buildings and shops: tone cut area by area between the ruled lines (one stock tone per face, a shadow tone
+    # and scratched highlights inside it); tone thins near a light source
+    lb = trace.area_tones(1 - L, barrier(), stock=STOCK, shade=0.14, light=0.3, min_area=60, blur=1.5)
+    # a face whose cut tone came out solid (median darker than the black line) is black, bounded by its ruled
+    # edges, so it comes out straight instead of following the reference's streaks
+    bblk = smooth((lb > 0.95) & build & ~LATTICE_BOX, 1.0)
+    lb = np.where(lb > 0.95, 0.84, lb)
+    gl = city.glow(signs | (lit & (nd.gaussian_filter(L, 2) > 0.7)), 14)
+    lb = lb * (1 - 0.55 * gl)
+    lv[build] = lb[build]
+    # the warm glow down the street: paper toward the vanishing point
+    d = np.hypot((XX - VP[0]) / 1.0, (YY - VP[1]) / 0.7)
+    lv *= (0.45 + 0.55 * np.clip((d - 25) / 130, 0, 1) ** 0.6) * (build | road) + (~(build | road))
+    # shop fronts at street level: a lit room behind glass reads as paper with its contents in light tone; the
+    # face's cut tone would turn it into patches
+    Lsh = nd.gaussian_filter(L, 1.5)
+    lv[shops] = np.select([Lsh > 0.55, Lsh > 0.38, Lsh > 0.22], [0.0, 0.14, 0.3], 0.52)[shops]
+    # road: smeared downward, so reflections stand as vertical streaks; wet asphalt reads darker than its value
+    Lv = nd.gaussian_filter(L, (9, 1.3))
+    lr = np.where(steps(Lv) > 0, np.minimum(steps(Lv) + 0.14, 0.82), 0)
+    lv[road] = lr[road] * (0.35 + 0.65 * np.clip((d[road] - 20) / 110, 0, 1) ** 0.6)
+    # near the viewer the wet road is dark and the neon reflections stand in it as light vertical streaks:
+    # two values only, so the streaks read as streaks and not as a grey wash
+    # (the neon colours are saturated, so their brightest channel finds them better than lightness)
+    Lst = nd.gaussian_filter(ref.max(2), (14, 1.4))
+    near = road & (YY > 700) & ~stripes
+    streak = near & (Lst > 0.52)
+    lv[near] = np.select([Lst[near] > 0.68, Lst[near] > 0.52, Lst[near] > 0.36], [0.0, 0.14, 0.5], 0.8)
+    # the far road: a light tone that thins into the glow, the far crossing on a slightly darker band
+    fr = road & (YY < 640)
+    lv[fr] = np.maximum(lv[fr], np.clip((YY[fr] - 470) / 170, 0, 1) * 0.3)
+    lv[far_band & road] = 0.34
+    # the crosswalk stripes are paper
+    lv[stripes] = 0
+    # foreground buildings: dark, few steps
+    Lf = nd.gaussian_filter(L, 2.5)
+    lv[fg] = np.select([Lf < 0.2, Lf < 0.4, Lf < 0.6], [0.8, 0.5, 0.2], 0.0)[fg]
+    # light sources are paper; a lit window is paper to its frame, the furniture inside it a light tone
+    lb_ = lit & (nd.gaussian_filter(L, 1.2) > 0.55)
+    win = windows(lb_) & (build | fg) & ~signs
+    lv[win] = np.where(nd.gaussian_filter(L, 1.2)[win] > 0.6, 0.0, 0.22)
+    lv[lb_] = 0
+    lv[signs] = 0
+    # black only where the reference is black
+    Ld = nd.gaussian_filter(L, 2.5)
+    blk = smooth((Ld < BLACK) & ~back & ~signs & ~lit & ~stripes, 2.5)
+    lab, n = nd.label(blk)
+    area = nd.sum(blk, lab, np.arange(1, n + 1))
+    keep = np.zeros(n + 1, bool); keep[1:] = area >= 250          # no black specks: those stay dark tone
+    # black bands on a building face are cut straight: the reference's rain streaks would leave drips
+    blk = bblk & ~shops & ~win & ~signs
+    # the road: black from the downward-smeared value, so the reflections cut through it as vertical streaks
+    blk |= road & ~stripes & (Lst < 0.2) & (d > 150) & ~streak
+    fgb = fg & (nd.gaussian_filter(L, 6) < 0.17) & ~win
+    fgb = nd.binary_opening(nd.binary_fill_holes(fgb) & ~win, iterations=4) & fg
+    # the near left building is drawn from hand shapes instead
+    fgl = rpoly(prep_.FG_LEFT)
+    Lw_ = nd.gaussian_filter(L, 1.5)
+    fgr = rpoly(st.FGR_WALL)
+    fgb &= ~fgl & ~fgr
+    wr = rpoly(st.FGR_WINDOW)
+    blk = blk & ~fgr
+    blk |= fgr & ~wr
+    for q, t in ((st.FGR_PARAPET, 0.74),):
+        m = rpoly(q) & fgr
+        blk &= ~m
+        lv[m] = t
+    # a lit window is a light source: read by its brightest channel (an orange room is bright, not mid-grey)
+    Mw = nd.gaussian_filter(ref.max(2), 1.5)
+    for q in (st.FGR_WINDOW, st.FGL_WINDOW):
+        wm = rpoly(q)
+        lv[wm] = np.select([Mw[wm] > 0.93, Mw[wm] > 0.75, Mw[wm] > 0.5], [0.07, 0.16, 0.3], 0.5)
+    wq = rpoly(st.FGL_WINDOW)
+    blk = blk & ~fgl
+    blk |= (rpoly(st.FGL_WALL) | rpoly(st.FGL_HOUSING)) & ~wq & ~rpoly(st.LIGHTBOX)
+    par = rpoly(st.FGL_PARAPET)
+    blk &= ~par
+    lv[par] = 0.74
+    roof = rpoly(st.FGL_ROOF) & ~blk
+    lv[roof] = 0.72
+    Lw = nd.gaussian_filter(L, 1.5)
+    pass                                                         # the window: set with the right one above
+    lv[rpoly(st.LIGHTBOX)] = 0
+    blk |= fgb
+    lv[blk] = 0.8
+    # pure paper only where the reference is white (Michael, round 3): everything lighter than its surroundings
+    # but still coloured (the orange glow, lit rooms, a cream taxi roof) keeps at least a light tone, so the few
+    # white places (tubes, the brightest windows, the heart of the glow) stand out as the brightest things
+    lv = np.where(signs, lv, np.maximum(lv, paper_floor()))     # sign faces get their own tone in neon()
+    lv[stripes] = np.minimum(lv[stripes], 0.07)                  # stripes: the street's brightest marks
+    # the side crossings lie on the asphalt: the gaps between their stripes are dark road, so the stripes read as
+    # paint on the street and not as a grille floating over it
+    for q in (st.SIDE_CROSS_L, st.SIDE_CROSS_R):
+        gap = rpoly(q) & ~stripes
+        lv[gap] = np.maximum(lv[gap], 0.72)
+        # and the strip between the curb and the first stripe is road too
+        tl, tr = q[0], q[1]
+        strip = rpoly([(tl[0] - 8, tl[1] - 6), (tr[0] + 8, tr[1] - 6), (tr[0] + 8, tr[1] + 1), (tl[0] - 8, tl[1] + 1)])
+        strip &= ~stripes
+        lv[strip] = np.maximum(lv[strip], 0.72)
+    # where a reflection crosses a crossing it lies over both stripe and gap: one light band, the stripes only
+    # faintly lighter inside it
+    lv[crossrefl & stripes] = 0.1
+    lv[crossrefl & ~stripes] = 0.5
+    return lv, blk
+
+
+def paper_floor():
+    """The least tone a place may carry, by the reference's lightness: 0 only where it is near white."""
+    Lb = nd.gaussian_filter(L, 1.5)
+    return np.select([Lb > PAPER, Lb > 0.76, Lb > 0.66, Lb > 0.56, Lb > 0.46], [0.0, 0.07, 0.12, 0.18, 0.26],
+                     0.34).astype(np.float32)
+
+
+PAPER = 0.86
+
+
+def windows(lb_):
+    """Lit windows as whole panes: each lit patch (the furniture cuts its lower part away) is filled out to its
+    bounding box, when the patch already fills a fair part of that box and the box is window-sized."""
+    m = nd.binary_closing(lb_, structure=np.ones((5, 5), bool))
+    lab, n = nd.label(m)
+    out = np.zeros_like(m)
+    for i, sl in enumerate(nd.find_objects(lab), 1):
+        h, w = sl[0].stop - sl[0].start, sl[1].stop - sl[1].start
+        fill = (lab[sl] == i).mean()
+        if 60 < h * w < 9000 and fill > 0.4 and h < 120:
+            out[sl] = True
+    return out | lb_
+
+
+LATTICE_BOX = np.zeros((RH, RW), bool)
+LATTICE_BOX[0:118, 288:510] = True
+
+
+def lattice(sh):
+    """The steel frame on the left roof: drawn, not a black blob (the reference's lattice is dark on dark)."""
+    xs = [296, 348, 400, 452, 504]
+    ys = [0, 38, 76, 112]
+    n = 0
+    for x in xs:
+        sh.stroke([P(x, -5), P(x, 114)], pen=bar(3), taper=(0, 0), smooth=False, seed=38000 + n); n += 1
+    for y in ys[1:]:
+        sh.stroke([P(292, y), P(508, y)], pen=bar(2.2), taper=(0, 0), smooth=False, seed=38000 + n); n += 1
+    for a, b in zip(xs, xs[1:]):
+        for y0, y1 in zip(ys, ys[1:]):
+            for p0, p1 in (((a, y0), (b, y1)), ((b, y0), (a, y1))):
+                sh.stroke([P(*p0), P(*p1)], pen='maru', pressure=0.6, taper=(0, 0), smooth=False, seed=38000 + n)
+                n += 1
+    return n
+
+
+STOCK = ((0.25, 0.0), (0.4, 0.12), (0.52, 0.26), (0.64, 0.42), (0.72, 0.58), (0.8, 0.72), (2.0, 0.84))
+_SEGS = None
+
+
+def segments():
+    """The buildings' ruled edges (computed once: the tone areas and the ink both use them)."""
+    global _SEGS
+    if _SEGS is None:
+        _SEGS = city.ruled_lines(L, vp=VP, mask=(build | fg) & ~signs, contrast=0.06, min_len=20)
+    return _SEGS
+
+
+def barrier():
+    from PIL import ImageDraw
+    im = Image.new('L', (RW, RH), 0)
+    d = ImageDraw.Draw(im)
+    for s in segments():
+        d.line(s[:4], fill=1, width=2)
+    bar = np.asarray(im, bool)
+    src = signs | (lit & (nd.gaussian_filter(L, 1.2) > 0.55))
+    return bar | (src ^ nd.binary_erosion(src)) | ~build
+
+
+# ------------------------------------------------------------------ layers
+BLK = None
+
+
+def base(sh):
+    global BLK
+    lv, blk = level_map()
+    BLK = blk
+    lay(sh, np.ones((RH, RW), bool), lv)
+    sh.fill(upm(blk))
+    return lv, blk
+
+
+def sky(sh):
+    sk = back & ~far
+    rng = np.random.default_rng(5)
+    st = city.stars(L, sk & ~nd.binary_dilation(signs, iterations=6), min_contrast=0.045, size=4, max_n=2600)
+    for k, (x, y, b) in enumerate(st):
+        r = 0.08 + min(b, 0.6) * 1.0
+        px, py = P(x, y)
+        sh.stroke([(px, py)], pen='white', pressure=min(1, r), mode='white', seed=20000 + k)
+        if b > 0.38 and k < 25:
+            a = 2.2 + 6 * b
+            for dx, dy in ((a, 0), (0, a)):
+                sh.stroke([(px - dx, py - dy), (px + dx, py + dy)], pen='white', pressure=0.15, mode='white',
+                          taper=(0.25, 0.25), seed=21000 + k)
+    # far city windows, and the towers' lit windows down the street
+    win = (far | towers) & (nd.gaussian_filter(L, 0.7) > nd.gaussian_filter(L, 4) + 0.12) & (YY < 420)
+    sh.fill(upm(nd.binary_dilation(win)), mode='white')
+    return len(st)
+
+
+def neon(sh, variant=None):
+    variant = variant or SIGN_VARIANT
+    n = 0
+    tb = nd.binary_dilation(tubes, iterations=1) & signs
+    for i, sl in enumerate(nd.find_objects(sign_lab), 1):
+        m = sign_lab == i
+        if m.sum() < 120:
+            continue
+        hue_r, hue_g, hue_b = (ref[m].mean(0))
+        t = tb & m
+        if variant == 'glow':
+            face = 0.34 if hue_g < 0.6 else 0.22          # pink/orange faces darker than cyan/green
+            lay(sh, m & ~t, face)
+        elif variant == 'dark':
+            lay(sh, m & ~t, 0.62)
+        # tubes: paper, with a thin outline where they meet the face
+        sh.fill(upm(t), mode='white')
+        if variant in ('glow', 'dark', 'ink'):
+            f = up(nd.gaussian_filter(t.astype(np.float32), 0.7))
+            ys, xs = np.nonzero(upm(m))
+            y0, y1, x0, x1 = ys.min() - 3, ys.max() + 4, xs.min() - 3, xs.max() + 4
+            sub = f[y0:y1, x0:x1]
+            for Pl in geom.outlines(sub, 0.5, 6):
+                Q = geom.simplify(Pl, 0.5)
+                if len(Q) > 1:
+                    pen_p = 0.18 if variant != 'ink' else 0.4
+                    sh.stroke([(x + x0, y + y0) for x, y in Q[:, :2]], pen='maru', pressure=pen_p,
+                              taper=(0.2, 0.2), seed=22000 + n)
+                    n += 1
+        # the sign's own edge
+        f = up(nd.gaussian_filter(m.astype(np.float32), 1.0))
+        ys, xs = np.nonzero(f > 0.5)
+        y0, y1, x0, x1 = ys.min() - 3, ys.max() + 4, xs.min() - 3, xs.max() + 4
+        for Pl in geom.outlines(f[y0:y1, x0:x1], 0.5, 20):
+            Q = geom.simplify(Pl, 0.8)
+            sh.stroke([(x + x0, y + y0) for x, y in Q[:, :2]], pen='maru', pressure=0.35, taper=(0.3, 0.3),
+                      seed=23000 + n)
+            n += 1
+    return n
+
+
+# ------------------------------------------------------------------ drawn street furniture
+def bar(w):
+    """A ruler-straight pen of a fixed width given in reference px."""
+    mm = w * S / PPM
+    return PENS['fineliner'].with_(name='bar', min_mm=mm, max_mm=mm, wobble_mm=0.004)
+
+
+def sag(p0, p1, depth, n=24):
+    """A wire hanging between two points: a parabola `depth` px below the straight line at its middle."""
+    t = np.linspace(0, 1, n)[:, None]
+    a, b = np.array(p0, float), np.array(p1, float)
+    Q = a + (b - a) * t
+    Q[:, 1] += 4 * depth * t[:, 0] * (1 - t[:, 0])
+    return Q
+
+
+def wire_list():
+    W_ = []
+    for k in range(6):                                   # left pole to the left building
+        W_.append(sag((678, 592 + 5 * k), (88, 652 + 9 * k), 44 + 5 * k))
+    for k in range(4):                                   # left pole to the second pole
+        W_.append(sag((686, 598 + 6 * k), (860, 534 + 4 * k), 10 + 3 * k))
+    for k in range(3):
+        W_.append(sag((864, 530 + 4 * k), (940, 500 + 3 * k), 5 + k))
+    for k in range(3):
+        W_.append(sag((1226, 598 + 5 * k), (1166, 532 + 4 * k), 6 + 2 * k))
+    for k in range(5):                                   # right pole across the shop fronts
+        W_.append(sag((1236, 603 + 6 * k), (1560, 686 + 7 * k), 26 + 4 * k))
+    a = np.array([(1245, 705), (1300, 840), (1365, 965), (1440, 1060), (1452, 1085)], float)
+    b = np.array([(1245, 705), (1280, 840), (1330, 965), (1380, 1080), (1382, 1085)], float)
+    for t in np.linspace(0, 1, 5):                       # right pole down to the corner
+        W_.append(geom.catmull(a * (1 - t) + b * t, 8))
+    return W_
+
+
+def wires(sh):
+    rng = np.random.default_rng(31)
+    n = 0
+    for k, Q in enumerate(wire_list()):
+        sh.stroke(FR.pts(Q), pen='g_pen', pressure=float(rng.uniform(0.3, 0.42)), taper=(0.4, 0.4), seed=30000 + k)
+        n += 1
+    return n
+
+
+def furniture(sh):
+    n = 0
+    for k, (x, y0, y1, w) in enumerate(st.POLES):
+        sh.stroke(FR.pts([(x, y0), (x, y1)]), pen=bar(w), taper=(0, 0), smooth=False, seed=31000 + k)
+        n += 1
+    for k, (arm, (hx, hy, ln)) in enumerate(st.LAMPS):
+        FR.line(sh, arm, pen=bar(3.2), taper=(0, 0), seed=31100 + k)
+        sh.fill(FR.poly([(hx - ln / 2, hy - 3), (hx + ln / 2, hy - 3), (hx + ln / 2 - 1, hy + 1),
+                         (hx - ln / 2 + 1, hy + 1)], smooth=0))
+        # the light under the head: a soft paper pool
+        g = FR.disc((hx, hy + 6), ln * 0.7)
+        tone(sh, g, level=0.0, lpi=LPI, mode='white', soft_mm=1.2)
+        n += 2
+    for k, (a0, a1, box, lamps) in enumerate(st.SIGNALS):
+        sh.stroke(FR.pts([a0, a1]), pen=bar(2.5), taper=(0, 0), smooth=False, seed=31200 + k)
+        x0, y0, x1, y1 = box
+        sh.fill(FR.poly([(x0, y0), (x1, y0), (x1, y1), (x0, y1)], smooth=0))
+        for j, (cx, cy, r) in enumerate(lamps):
+            sh.fill(FR.disc((cx, cy), r), mode='white')
+            if j == len(lamps) - 1:                       # the red one: lit, but a tone
+                tone(sh, FR.disc((cx, cy), r * 0.8), level=0.35, lpi=LPI)
+        n += 1
+    cx, cy, r = st.ROUND_SIGN
+    sh.fill(FR.disc((cx, cy), r))
+    sh.fill(FR.disc((cx, cy), r - 2.2), mode='white')
+    tone(sh, FR.disc((cx, cy), r - 2.2), level=0.5, lpi=LPI)
+    sh.stroke(FR.pts([(cx - r * 0.6, cy + r * 0.6), (cx + r * 0.6, cy - r * 0.6)]), pen=bar(2.5), taper=(0, 0),
+              smooth=False, seed=31300)
+    sh.fill(FR.poly(st.BOLLARD, smooth=0))
+    return n
+
+
+def taxi(sh):
+    """The taxi as a solid: three values by plane (lit tops, shaded side, dark glass), the planes' edges in a thin
+    pen inside one heavy outline, wheels sitting in arches, and the car's own shadow on the road under it."""
+    poly = lambda q, sm=0: FR.poly(q, smooth=sm)
+    body = poly(st.TAXI)
+    sh.fill(FR.poly([(826, 796), (950, 796), (954, 805), (822, 805)], smooth=6))        # shadow under the car
+    sh.fill(body, mode='white')
+    tone(sh, body, level=0.7, lpi=LPI)                                                   # the side, in shade
+    # the chrome-and-paint band along the side catches the light: a lighter stripe across the doors
+    band = poly([(821, 781), (950, 785), (950, 791), (821, 788)]) & body
+    sh.fill(band, mode='white')
+    tone(sh, band, level=0.22, lpi=LPI)
+    for q, lv in ((st.TAXI_TRUNK, 0.1), (st.TAXI_HOOD, 0.1), (st.TAXI_ROOF_PLANE, 0.0),
+                  (st.TAXI_SIDE_GLASS, 1.0), (st.TAXI_WINDSHIELD, 1.0)):
+        m = poly(q) & body
+        sh.fill(m, mode='white')
+        if lv >= 1:
+            sh.fill(m)
+        elif lv:
+            tone(sh, m, level=lv, lpi=LPI)
+    # glass highlights: one diagonal streak in each pane
+    for k, (a, b) in enumerate((((858, 777), (864, 765)), ((882, 777), (888, 765)), ((903, 775), (910, 765)))):
+        sh.stroke([P(*a), P(*b)], pen='maru', pressure=0.9, mode='white', taper=(0.3, 0.3), smooth=False,
+                  seed=43000 + k)
+    # plane edges, thin
+    for k, q in enumerate((st.TAXI_TRUNK, st.TAXI_HOOD, st.TAXI_SIDE_GLASS, st.TAXI_WINDSHIELD)):
+        FR.line(sh, q + q[:1], pen='maru', pressure=0.35, taper=(0, 0), seed=43100 + k)
+    for k, (a, b) in enumerate(st.TAXI_PILLARS):
+        sh.stroke([P(*a), P(*b)], pen='maru', pressure=0.7, taper=(0, 0), smooth=False, seed=43200 + k)
+    FR.line(sh, st.TAXI_BELT, pen='maru', pressure=0.8, mode='white', taper=(0.3, 0.3), seed=43300)    # chrome
+    FR.line(sh, [(875, 780), (876, 799)], pen='maru', pressure=0.35, seed=43310)                       # door seam
+    # the nose catches the shop light: a white rim down the front corner
+    FR.line(sh, [(953, 771), (956, 779), (953, 791)], pen='maru', pressure=0.8, mode='white', taper=(0.3, 0.3),
+            seed=43320)
+    for k, (x, y, r) in enumerate(st.TAXI_WHEELS):
+        sh.fill(FR.disc((x, y - 1), r + 1.6))                                            # the arch
+        sh.fill(FR.disc((x, y), r * 0.45), mode='white')
+        tone(sh, FR.disc((x, y), r * 0.45), level=0.4, lpi=LPI)
+        sh.stroke([P(x - r * 0.25, y - r * 0.25)], pen='white', pressure=0.15, mode='white', seed=43400 + k)
+    for x, y, r in st.TAXI_LIGHTS:
+        sh.fill(FR.disc((x, y), r), mode='white')
+    x, y, r = st.TAXI_ROOF                                                               # the roof light
+    lamp = [(x - r, y + 3), (x - r * 0.7, y - r * 0.8), (x + r * 0.7, y - r * 0.8), (x + r, y + 3)]
+    sh.fill(FR.poly(lamp, smooth=4), mode='white')
+    FR.line(sh, lamp, pen='maru', pressure=0.45)
+    sh.fill(FR.poly([(x - r - 1, y + 2), (x + r + 1, y + 2), (x + r, y + 4.5), (x - r, y + 4.5)], smooth=0))
+    Q = np.array(st.TAXI + st.TAXI[:1], float)
+    sh.stroke(FR.pts(Q), pen='g_pen', pressure=0.42, taper=(0, 0), smooth=False, seed=43500)
+    return 1
+
+
+def umbrellas(sh):
+    n = 0
+    dark = nd.gaussian_filter(L, 0.8) < 0.2
+    for k, (x0, y0, x1, y1) in enumerate(st.WALKERS):
+        m = np.zeros((RH, RW), bool)
+        m[y0:y1, x0:x1] = dark[y0:y1, x0:x1]
+        m = smooth(nd.binary_opening(m), 0.8)
+        sh.fill(upm(m))
+        n += 1
+    for k, (xl, yr, xr, yt) in enumerate(st.UMBRELLAS):
+        # drawn a little larger than the reference's (they read as dots otherwise), grown about the shaft top
+        c = (xl + xr) / 2
+        xl, xr, yt = c + (xl - c) * 1.25, c + (xr - c) * 1.25, yr + (yt - yr) * 1.3
+        w, h = xr - xl, yr - yt
+        xc = (xl + xr) / 2
+        top = [(xl, yr), (xl + 0.12 * w, yt + 0.4 * h), (xc, yt), (xr - 0.12 * w, yt + 0.4 * h), (xr, yr)]
+        nr = 4
+        rim = [(xl + w * i / nr, yr + 0.08 * h * np.sin(np.pi * i / nr)) for i in range(nr + 1)]
+        # the rim between ribs bows up a little
+        edge = []
+        for i in range(nr):
+            a, b = np.array(rim[i]), np.array(rim[i + 1])
+            for t in np.linspace(0, 1, 5)[:-1]:
+                p = a + (b - a) * t
+                edge.append((p[0], p[1] - 0.07 * h * np.sin(np.pi * t)))
+        edge.append(rim[-1])
+        dome = geom.catmull(np.array(top, float), 6).tolist() + edge[::-1]
+        sh.fill(FR.poly(dome, smooth=0), mode='white')
+        tone(sh, FR.poly(dome, smooth=0), level=0.1, lpi=LPI)
+        FR.line(sh, top, pen='maru', pressure=0.55, taper=(0.1, 0.1), seed=32000 + k)
+        FR.line(sh, edge, pen='maru', pressure=0.4, taper=(0.1, 0.1), seed=32100 + k)
+        for i in range(1, nr):
+            FR.line(sh, [(xc, yt), (xc + (rim[i][0] - xc) * 0.6, yt + 0.55 * h), rim[i]], pen='maru',
+                    pressure=0.22, taper=(0.3, 0.1), seed=32200 + 10 * k + i)
+        sh.stroke(FR.pts([(xc, yt - 2), (xc, yt)]), pen='maru', pressure=0.6, seed=32300 + k)
+        n += 1
+    return n
+
+
+def crosswalks(sh):
+    f = up(nd.gaussian_filter(stripes.astype(np.float32), 0.8))
+    n = 0
+    clear = ~upm(nd.binary_dilation(crossrefl, iterations=1))       # no stripe edge across a reflection
+    for Pl in geom.outlines(f, 0.5, 12):
+        Q = geom.simplify(Pl, 0.8)
+        for run in geom.visible_runs(Q[:, :2], clear, step=2.0, min_len=4):
+            sh.stroke(run, pen='maru', pressure=0.35, taper=(0, 0), seed=33000 + n)
+            n += 1
+    for k, c in enumerate(st.SIDE_CURBS):                    # the curb: a firm line the crossing hangs from
+        FR.line(sh, c, pen='g_pen', pressure=0.7, taper=(0.4, 0.4), seed=33200 + k)
+        n += 1
+    y0, y1 = st.FAR_BAND
+    for k, (x, w) in enumerate(st.FAR_STRIPES):
+        q = [(x + 2, y0), (x + 2 + w, y0), (x + w, y1), (x, y1)]
+        sh.fill(FR.poly(q, smooth=0), mode='white')
+        FR.line(sh, q + q[:1], pen='maru', pressure=0.2, taper=(0, 0), seed=33300 + k)
+    segs = city.ruled_lines(L, vp=VP, families=('vp',), mask=road & ~cw, contrast=0.08, min_len=30)
+    n += city.rule(sh, segs, to_page=P, pen='maru', pressure=(0.2, 0.45), seed=33500)
+    return n
+
+
+def railings(sh):
+    n = 0
+    for k, (top, bot, step) in enumerate(st.RAILINGS):
+        wt = 1.0 if k < 3 else 0.5                      # the far roof railing: lighter, it is further away
+        t0, t1 = np.array(top, float)
+        b0, b1 = np.array(bot, float)
+        ln = np.hypot(*(t1 - t0))
+        for i, t in enumerate(np.arange(0, 1.0001, step / ln)):
+            a, b = t0 + (t1 - t0) * t, b0 + (b1 - b0) * t
+            sh.stroke(FR.pts([a, b]), pen=bar(2.6 * wt), taper=(0, 0), smooth=False, seed=34000 + 100 * k + i)
+            n += 1
+        sh.stroke(FR.pts(top), pen=bar(4 * wt), taper=(0, 0), smooth=False, seed=34500 + k)
+        sh.stroke(FR.pts(bot), pen=bar(3 * wt), taper=(0, 0), smooth=False, seed=34600 + k)
+    return n
+
+
+def shopdetail(sh):
+    """Awnings (their shape from the reference's colour, drawn as striped canvas) and potted plants."""
+    Rb, Gb, Bb = (nd.gaussian_filter(ref[..., i], 1.5) for i in range(3))
+    red = (Rb > 0.55) & (Gb < 0.42) & (Bb < 0.35) & (Rb - Gb > 0.3)
+    green = (Gb > Rb + 0.08) & (Gb > Bb + 0.02) & (Gb > 0.25)
+    n = 0
+    for k, (x0, y0, x1, y1) in enumerate(st.AWNINGS):
+        m = np.zeros((RH, RW), bool)
+        m[y0:y1, x0:x1] = (red | green)[y0:y1, x0:x1]
+        m = nd.binary_fill_holes(nd.binary_closing(nd.binary_opening(m, iterations=1), iterations=3))
+        m = smooth(m, 1.2) & ~signs
+        if m.sum() < 100:
+            continue
+        pm = upm(m)
+        sh.fill(pm, mode='white')
+        tone(sh, pm, level=0.42, lpi=34, kind='line', angle=0)          # the canvas stripes
+        f = up(nd.gaussian_filter(m.astype(np.float32), 0.8))
+        for Pl in geom.outlines(f, 0.5, 20):
+            Q = geom.simplify(Pl, 1.0)
+            sh.stroke([tuple(p[:2]) for p in Q], pen='g_pen', pressure=0.45, taper=(0.3, 0.3), seed=39000 + n)
+            n += 1
+    for k, (back, front) in enumerate(st.HAND_AWNINGS):
+        (a0, a1), (b0, b1) = back, front
+        q = [a0, a1, b1, b0]
+        m = FR.poly(q, smooth=0)
+        sh.fill(m, mode='white')
+        tone(sh, m, level=0.45, lpi=34, kind='line', angle=0)          # canvas stripes
+        # the valance: a band below the front edge with a scalloped hem
+        b0a, b1a = np.array(b0, float), np.array(b1, float)
+        hem = []
+        ns = 7
+        for i in range(ns * 4 + 1):
+            t = i / (ns * 4)
+            p_ = b0a + (b1a - b0a) * t
+            hem.append((p_[0], p_[1] + 7 + 2.5 * abs(np.sin(np.pi * t * ns))))
+        val = [tuple(b0a), tuple(b1a)] + hem[::-1]
+        vm = FR.poly(val, smooth=0)
+        sh.fill(vm, mode='white')
+        tone(sh, vm, level=0.6, lpi=34, kind='line', angle=0)
+        FR.line(sh, q + q[:1], pen='g_pen', pressure=0.45, taper=(0, 0), seed=39200 + k)
+        FR.line(sh, hem, pen='maru', pressure=0.45, taper=(0.2, 0.2), seed=39250 + k)
+        n += 2
+    # shop fronts: glass paper with the goods in light tone, a frame and mullions
+    Mx = nd.gaussian_filter(ref.max(2), 1.5)
+    for k, ((x0, y0, x1, y1), mull) in enumerate(st.SHOPFRONTS):
+        m = np.zeros((RH, RW), bool); m[y0:y1, x0:x1] = True
+        m &= ~signs & ~rpoly(st.LIGHTBOX)
+        lvl = np.where(Mx > 0.93, 0.0, np.where(Mx > 0.75, 0.12, 0.26))
+        sh.fill(upm(m), mode='white')
+        lay(sh, m, np.where(m, lvl, 0))
+        box = [(x0, y0), (x1, y0), (x1, y1), (x0, y1), (x0, y0)]
+        sh.stroke(FR.pts(box), pen='maru', pressure=0.7, taper=(0, 0), smooth=False, seed=39300 + k)
+        for j, x in enumerate(mull):
+            sh.stroke(FR.pts([(x, y0), (x, y1)]), pen=bar(2.4), taper=(0, 0), smooth=False, seed=39310 + 10 * k + j)
+        n += 1
+    rng = np.random.default_rng(41)
+    for k, ((cx, cy), r, pot) in enumerate(st.PLANTS):
+        sh.fill(FR.poly(pot, smooth=0), mode='white')
+        tone(sh, FR.poly(pot, smooth=0), level=0.66, lpi=LPI)
+        FR.line(sh, pot + pot[:1], pen='maru', pressure=0.5, taper=(0, 0), seed=39500 + k)
+        # the foliage: a lumpy dark mass with lit leaf clumps on its upper side
+        r = float(r)
+        th = np.linspace(0, 2 * np.pi, 72)
+        rr = r * (1 + 0.09 * np.sin(9 * th + k) + 0.05 * np.sin(17 * th))
+        bush = np.c_[cx + rr * np.cos(th), cy + 0.82 * rr * np.sin(th)]
+        bm = FR.poly(bush, smooth=0)
+        sh.fill(bm, mode='white')
+        tone(sh, bm, level=0.7, lpi=LPI)
+        for j in range(7):
+            a = rng.uniform(np.pi * 1.1, np.pi * 1.9); q = rng.uniform(0.2, 0.7) * r
+            x, y = cx + q * np.cos(a), cy + 0.82 * q * np.sin(a)
+            c = r * rng.uniform(0.22, 0.32)
+            d = FR.disc((x, y), c) & bm
+            sh.fill(d, mode='white')
+            tone(sh, d, level=0.18, lpi=LPI)
+            ar = np.linspace(np.pi * 0.05, np.pi * 0.95, 7)
+            FR.line(sh, [(x + c * np.cos(t), y + c * np.sin(t)) for t in ar], pen='maru', pressure=0.45,
+                    taper=(0.2, 0.2), seed=39600 + 20 * k + j)
+        sh.stroke(FR.pts(np.vstack([bush, bush[:1]])), pen='g_pen', pressure=0.4, taper=(0, 0), seed=39700 + k)
+        n += 1
+    return n
+
+
+def farstreet(sh):
+    """The end of the street: tower outlines and antennas, lane lines and stop lines into the glow."""
+    n = 0
+    T = st.TOWERS
+    for k in range(1, len(T) - 2):
+        (x0, y0), (x1, y1) = T[k], T[k + 1]
+        if min(y0, y1) > 400:
+            continue
+        sh.stroke([P(x0, y0), P(x1, y1)], pen='maru', pressure=0.4, taper=(0, 0), smooth=False, seed=40000 + k)
+        n += 1
+    for k, (a, b) in enumerate(st.ANTENNAS):
+        sh.stroke([P(*a), P(*b)], pen='maru', pressure=0.35, taper=(0.2, 0), smooth=False, seed=40100 + k)
+        n += 1
+    for k, ln in enumerate(st.LANES + st.STOP_LINES):
+        # fade the line out toward the glow: a run of short dashes, lighter as they recede
+        a, b = np.array(ln[0], float), np.array(ln[1], float)
+        for j, t in enumerate(np.linspace(0, 1, 9)[:-1]):
+            p0, p1 = a + (b - a) * t, a + (b - a) * (t + 0.1)
+            pr = 0.4 * (1 - 0.8 * t) if k < len(st.LANES) else 0.3
+            sh.stroke([P(*p0), P(*p1)], pen='maru', pressure=pr, taper=(0, 0), smooth=False,
+                      seed=40200 + 20 * k + j)
+            n += 1
+    return n
+
+
+def near_left(sh):
+    """The near left building's drawn structure: lit rims scraped white, a heavy window frame, the lightbox."""
+    n = 0
+    for k, (a, b) in enumerate(st.FGL_RIMS):
+        sh.stroke([P(*a), P(*b)], pen='maru', pressure=0.75, mode='white', taper=(0.6, 0.6), smooth=False,
+                  seed=42000 + k)
+        n += 1
+    for k, (a, b) in enumerate(st.FGL_SEAMS):        # panel seams on the wall, barely lit
+        sh.stroke([P(*a), P(*b)], pen='maru', pressure=0.25, mode='white', taper=(1.0, 1.0), smooth=False,
+                  seed=42050 + k)
+        n += 1
+    W_ = st.FGL_WINDOW
+    for k in range(4):
+        a, b = W_[k], W_[(k + 1) % 4]
+        sh.stroke([P(*a), P(*b)], pen=bar(5), taper=(0, 0), smooth=False, seed=42100 + k)
+    sh.stroke([P(*st.FGL_MULLION[0]), P(*st.FGL_MULLION[1])], pen=bar(4), taper=(0, 0), smooth=False,
+              seed=42110)
+    # the window's lit sill: a thin paper line just inside the bottom frame
+    a, b = np.array(W_[3], float), np.array(W_[2], float)
+    sh.stroke([P(*(a + (0, -6))), P(*(b + (0, -6)))], pen='maru', pressure=0.5, mode='white', taper=(0.3, 0.3),
+              smooth=False, seed=42120)
+    B = st.LIGHTBOX
+    for k in range(3):
+        a, b = B[k], B[k + 1]
+        sh.stroke([P(*a), P(*b)], pen=bar(4), taper=(0, 0), smooth=False, seed=42200 + k)
+    sh.stroke([P(B[3][0], B[3][1]), P(*B[0])], pen=bar(4), taper=(0, 0), smooth=False, seed=42210)
+    return n + 8
+
+
+def window_frames(sh):
+    """Lit windows on the building faces get their frames: a thin outline round each pane group and a mullion
+    wherever the reference has a dark upright inside it (review round 4: the windows read as white blobs)."""
+    lb_ = lit & (nd.gaussian_filter(L, 1.2) > 0.55)
+    wins = windows(lb_) & build & ~signs & ~shops
+    lab, n_ = nd.label(wins)
+    g = nd.gaussian_filter(L, 0.7)
+    n = 0
+    for i, sl in enumerate(nd.find_objects(lab), 1):
+        y0, y1, x0, x1 = sl[0].start, sl[0].stop, sl[1].start, sl[1].stop
+        h, w = y1 - y0, x1 - x0
+        if h * w < 80 or h < 6 or w < 6:
+            continue
+        # only a window set in a dark face: a lit patch inside the glow down the street is not a window
+        ring = g[max(y0 - 6, 0):y1 + 6, max(x0 - 6, 0):x1 + 6].copy()
+        ring[6:6 + h, 6:6 + w] = np.nan
+        if np.nanmedian(ring) > 0.4 or np.hypot((x0 + x1) / 2 - VP[0], ((y0 + y1) / 2 - VP[1]) / 0.7) < 230:
+            continue
+        box = [(x0, y0), (x1, y0), (x1, y1), (x0, y1), (x0, y0)]
+        sh.stroke(FR.pts(box), pen='maru', pressure=0.5, taper=(0, 0), smooth=False, seed=45000 + n)
+        n += 1
+        prof = g[y0 + 1:y1 - 1, x0:x1].mean(0)
+        base = nd.maximum_filter1d(prof, 9)
+        cand = np.nonzero((prof == nd.minimum_filter1d(prof, 7)) & (base - prof > 0.12))[0]
+        last = -99
+        for c in cand:
+            if c < 3 or c > w - 4 or c - last < 6:
+                continue
+            last = c
+            sh.stroke(FR.pts([(x0 + c + 0.5, y0), (x0 + c + 0.5, y1)]), pen=bar(1.6), taper=(0, 0), smooth=False,
+                      seed=45000 + n)
+            n += 1
+    return n
+
+
+def near_right(sh):
+    """The near right building: lit rims and seams scraped white, a heavy window frame with its mullion."""
+    n = 0
+    for k, (a, b) in enumerate(st.FGR_RIMS):
+        sh.stroke([P(*a), P(*b)], pen='maru', pressure=0.75, mode='white', taper=(0.6, 0.6), smooth=False,
+                  seed=44000 + k)
+        n += 1
+    for k, (a, b) in enumerate(st.FGR_SEAMS):
+        sh.stroke([P(*a), P(*b)], pen='maru', pressure=0.25, mode='white', taper=(1.0, 1.0), smooth=False,
+                  seed=44050 + k)
+        n += 1
+    W_ = st.FGR_WINDOW
+    for k in range(4):
+        sh.stroke([P(*W_[k]), P(*W_[(k + 1) % 4])], pen=bar(5), taper=(0, 0), smooth=False, seed=44100 + k)
+    sh.stroke([P(*st.FGR_MULLION[0]), P(*st.FGR_MULLION[1])], pen=bar(4), taper=(0, 0), smooth=False, seed=44110)
+    a, b = np.array(W_[3], float), np.array(W_[2], float)
+    sh.stroke([P(*(a + (0, -6))), P(*(b + (0, -6)))], pen='maru', pressure=0.5, mode='white', taper=(0.3, 0.3),
+              smooth=False, seed=44120)
+    return n + 6
+
+
+def reflections(sh):
+    """The taxi and the two umbrellas on the crossing mirrored in the wet road: a lighter, broken copy."""
+    n = 0
+    y_axis = 800
+    sq = 0.7                                     # a reflection seen from above is shorter than the car
+    Tm = [(x, y_axis + sq * (y_axis - y)) for x, y in st.TAXI]
+    m = FR.poly(Tm, smooth=4)
+    sh.fill(m, mode='white')
+    tone(sh, m, level=0.3, lpi=LPI, kind='line', angle=0)        # the copy breaks up into vertical streaks
+    wm = FR.poly([(x, y_axis + sq * (y_axis - y)) for x, y in st.TAXI_WINDOWS], smooth=0)
+    tone(sh, wm, level=0.55, lpi=LPI)
+    for k, (x, y, r) in enumerate(st.TAXI_LIGHTS):         # headlights: long light streaks down the road
+        yy = y_axis + sq * (y_axis - y)
+        sh.stroke([P(x, yy), P(x + 1, yy + 34)], pen='white', pressure=0.5, mode='white', taper=(0.3, 2.5),
+                  seed=41000 + k)
+        n += 1
+    for k in (0, 1):
+        xl, yr, xr, yt = st.UMBRELLAS[k]
+        x0, y0, x1, y1 = st.WALKERS[k]
+        ax = y1 + 2
+        dome = [(xl, 2 * ax - yr), (xl + 0.12 * (xr - xl), 2 * ax - (yt + 0.4 * (yr - yt))), ((xl + xr) / 2,
+                2 * ax - yt), (xr - 0.12 * (xr - xl), 2 * ax - (yt + 0.4 * (yr - yt))), (xr, 2 * ax - yr)]
+        dm = FR.poly(dome, smooth=6)
+        sh.fill(dm, mode='white')
+        tone(sh, dm, level=0.3, lpi=LPI)
+        FR.line(sh, dome, pen='maru', pressure=0.3, taper=(0.3, 0.3), seed=41100 + k)
+        # the walker's legs, mirrored: two thin dark strokes from the feet
+        cx = (x0 + x1) / 2
+        for j, dx in enumerate((-3, 3)):
+            sh.stroke([P(cx + dx, y1), P(cx + dx * 1.3, 2 * ax - y1 + 20)], pen='maru', pressure=0.9,
+                      taper=(0, 1.0), seed=41200 + 10 * k + j)
+        n += 1
+    return n
+
+
+def ruled(sh):
+    bld = build | fg
+    fgl = rpoly(prep_.FG_LEFT)                  # drawn by hand in near_left()
+    mid = lambda s: (int((s[1] + s[3]) / 2), int((s[0] + s[2]) / 2))
+    fgr = rpoly(st.FGR_WALL)
+    near = [s for s in segments() if fg[mid(s)] and not fgl[mid(s)] and not fgr[mid(s)]]
+    rest = [s for s in segments() if not fg[mid(s)]]
+    # on the foreground buildings the edges are lit rims: scraped white where they cross black, inked elsewhere
+    on_black = [s for s in near if BLK[int((s[1] + s[3]) / 2), int((s[0] + s[2]) / 2)]]
+    on_tone = [s for s in near if not BLK[int((s[1] + s[3]) / 2), int((s[0] + s[2]) / 2)]]
+    for k, s in enumerate(on_black):
+        sh.stroke([P(*s[:2]), P(*s[2:4])], pen='maru', pressure=0.55, mode='white', taper=(0.4, 0.4),
+                  smooth=False, seed=35000 + k)
+    city.rule(sh, on_tone, to_page=P, pen='g_pen', pressure=(0.45, 0.75), strength=(0.06, 0.25), seed=36000)
+    n = len(near) + city.rule(sh, rest, to_page=P, pen='maru', pressure=(0.5, 0.95), strength=(0.06, 0.25))
+    # the skyline: where the near buildings stand against the sky, one firm line (not down into the far city)
+    import prep
+    sk = prep.SKYLINE
+    for k in range(len(sk) - 1):
+        (x0, y0), (x1, y1) = sk[k], sk[k + 1]
+        if y0 >= 340 and y1 >= 340:
+            continue
+        sh.stroke([P(x0, y0), P(x1, y1)], pen='g_pen', pressure=0.5, taper=(0, 0), smooth=False, seed=37000 + k)
+        n += 1
+    return n
+
+
+def rain(sh, lvp):
+    rng = np.random.default_rng(77)
+    return city.rain(sh, (OX, OY, OX + 2752, OY + 1548), level=lvp, rng=rng, count=650, angle=6.0,
+                     length_mm=(2.0, 5.0), pressure=(0.12, 0.28), skip=lambda x, y: lvp[int(y), int(x)] < 0.5
+                     and rng.random() < 0.6)
+
+
+def draw(sh, parts=('base', 'sky', 'neon', 'ruled', 'cross', 'wires', 'furniture', 'taxi', 'people', 'railings',
+                    'rain')):
+    out = {}
+    with sh.clip(PANEL):
+        if 'base' in parts:
+            lv, blk = base(sh)
+            lvp = up(np.where(blk, 1.0, lv))
+        else:
+            lvp = None
+        if 'sky' in parts:
+            out['stars'] = sky(sh)
+        if 'ruled' in parts:
+            out['lattice'] = lattice(sh)
+        if 'neon' in parts:
+            out['neon'] = neon(sh)
+        if 'ruled' in parts:
+            out['ruled'] = ruled(sh)
+        if 'ruled' in parts:
+            out['shops'] = shopdetail(sh)
+        if 'ruled' in parts:
+            out['far'] = farstreet(sh)
+        if 'ruled' in parts:
+            out['near_left'] = near_left(sh)
+            out['windows'] = window_frames(sh)
+            out['near_right'] = near_right(sh)
+        if 'cross' in parts:
+            out['cross'] = crosswalks(sh)
+        if 'railings' in parts:
+            out['railings'] = railings(sh)
+        if 'wires' in parts:
+            out['wires'] = wires(sh)
+        if 'furniture' in parts:
+            out['furniture'] = furniture(sh)
+        if 'taxi' in parts:
+            out['reflections'] = reflections(sh)
+        if 'taxi' in parts:
+            out['taxi'] = taxi(sh)
+        if 'people' in parts:
+            out['people'] = umbrellas(sh)
+        if 'rain' in parts and lvp is not None:
+            out['rain'] = rain(sh, lvp)
+    effects.border(sh, PANEL)
+    return out
+
+
+def main():
+    t = time.time()
+    frag = os.environ.get('FRAG')
+    if frag:
+        x0, y0, x1, y1 = map(float, frag.split(','))
+        sh = Sheet(W, H, px_per_mm=PPM, seed=3)
+        out = draw(sh)
+        a, b = P(x0, y0), P(x1, y1)
+        box = tuple(int(v) for v in (*a, *b))
+        crop = sh.image().crop(box)
+        rc = Image.open('ref.png').convert('RGB').crop((int(x0), int(y0), int(x1), int(y1))).resize(crop.size)
+        im = Image.new('RGB', (crop.width * 2 + 10, crop.height), 'white')
+        im.paste(rc, (0, 0)); im.paste(crop, (crop.width + 10, 0))
+        im.save(os.environ.get('OUT', 'frag.png'))
+        print(out, f'{time.time() - t:.0f}s')
+        return
+    sh = Sheet(W, H, px_per_mm=PPM, seed=3, journal='page.jsonl')
+    out = draw(sh)
+    sh.png('panel.png')
+    sh.close()
+    print(out, sh.stats, f'{time.time() - t:.0f}s')
+
+
+if __name__ == '__main__':
+    main()
