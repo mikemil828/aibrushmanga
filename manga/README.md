@@ -30,7 +30,7 @@ to match it. When a reference is coloured art, translate it the way an inker doe
 **Going back to the old look.** The older colour-art look (every shade of the reference becomes tone) is kept, not
 removed. Put `[look]` / `style = "cel"` in `manga/settings.local.toml` (see "Your own style settings"), or run a
 script with `STYLE=cel`; `python -m manga` shows which look is in effect. Scripts read it with
-`manga.settings.look()`. The git tag `look-cel-v1` marks the last commit where the old look was the default.
+`manga.settings.look()`. The branch `look-cel-v1` keeps the last commit where the old look was the default.
 
 The expressions-grid example draws this way by default (`STYLE=manga`). Not built yet: hair as flow, a few flat tone values as a helper, and `tools.manner` (measure a sample's
 stroke length, width, direction and palette). Environment panels (forest, city) still carry the older
