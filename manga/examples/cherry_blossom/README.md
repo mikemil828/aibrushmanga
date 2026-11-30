@@ -18,7 +18,7 @@ The decisions are at the top of `panel.py`. The reference is already a screened 
 redraw it with pens and tone rather than translate colour:
 
 - Its value, with the stochastic screen blurred away and its ink lines taken out first (so no grey halo forms
-  beside a line), sets one 60 lpi dot tone. Paper only where it is white, black only where it is black.
+  beside a line), sets one 60 lpi dot tone. Paper where the reference is white or only lightly dotted (Michael, round 3), black only where it is black.
 - Its ink lines are found as dark ridges at page scale and laid as pen strokes with their own widths
   (`trace.ink_line_art`). Inside the hair and skirt only long lines count, since the dark screen there makes
   short false ridges.

@@ -57,7 +57,7 @@ def _runs(pts, ok, min_n=3):
     return runs
 
 
-def draw(sh, flowers, P, S, ref_shape, page_shape, heart_tone=None):
+def draw(sh, flowers, P, S, ref_shape, page_shape, heart_tone=None, far=None):
     """P: ref -> page point function; S: scale. Flowers are drawn front (lowest on the page) to back, and a flower
     only inks where no flower in front of it lies, so overlapping petals read as one cluster."""
     from PIL import Image, ImageDraw
@@ -85,8 +85,13 @@ def draw(sh, flowers, P, S, ref_shape, page_shape, heart_tone=None):
         O2, ok2 = np.roll(O, -k, 0), np.roll(ok, -k)
         if all(ok):
             O2 = np.vstack([O2, O2[:6]]); ok2 = np.r_[ok2, [True] * 6]
+        dist = far is not None and far(cx, cy)          # distant flowers: a thinner line only, they fall back
         for run in _runs(O2, ok2, 6):
-            strokes.append(([P(x, y) for x, y in run], 'maru', 0.55))
+            strokes.append(([P(x, y) for x, y in run], 'maru', 0.28 if dist else 0.55))
+        if dist:
+            ImageDraw.Draw(cover).polygon([(x * 2, y * 2) for x, y in O], fill=1)
+            cov = np.asarray(cover, bool)
+            continue
         for i in range(5):                                   # seams between the petals
             a = turn + (i + 0.5) * 2 * np.pi / 5
             q0 = (cx + 0.16 * R * np.cos(a), cy + 0.16 * R * np.sin(a))

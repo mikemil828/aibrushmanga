@@ -46,7 +46,7 @@ PANEL = [(M, M), (M + PW, M), (M + PW, M + PH), (M, M + PH)]
 P = dict(np.load('parts.npz'))
 Rd, Rl, Lp = (P[k].astype(np.float32) for k in ('Rd', 'Rl', 'Lp'))
 Lr, V, Vplain = P['Lr'], P['V'], P['Vplain']
-BLACK, PAPER = 0.08, 0.965     # paper only where the reference is white: its light stipple stays a light tone
+BLACK, PAPER = 0.08, 0.85      # Michael (round 3): the lightly dotted areas go to paper; tone ramps from 0 there
 YY, XX = np.mgrid[:PH, :PW]
 
 
@@ -110,6 +110,8 @@ LINES &= ~nd.binary_dilation(IRIS_ALL, iterations=2) & ~BLUSH & ~(DOTZ & ~EYEBOX
 # inside the hair the screen is dark too: only long strand lines count there
 LINES = (LINES & ~HAIRZ) | (long_((Rd > 0.13) & HAIRZ, 45) & HAIRZ)
 # white strands in the hair
+# the sheer skirt's fold lines: only long ones, so the stipple texture doesn't make them bumpy
+LINES = (LINES & ~SKIRT) | (long_(LINES & SKIRT, 70) & SKIRT)
 # inside the straw brim the woven rings replace the traced texture; its scalloped edge stays traced
 BRIM_IN = nd.binary_erosion(BRIM, iterations=int(7 * S)) & ~HAIRZ
 LINES &= ~BRIM_IN
@@ -204,10 +206,12 @@ def draw(sh):
         with sh.part('hair'):
             sh.fill(full(nd.gaussian_filter(GLINT.astype(np.float32), 0.8) > 0.35), mode='white')
         # 4. ink lines with the reference's widths
-        trace.ink_line_art(sh, full(LINES & ~BL), pens=('maru', 'g_pen'), split_mm=0.22, weight=1.0, even=0.4)
+        trace.ink_line_art(sh, full(LINES & ~BL & ~SKIRT), pens=('maru', 'g_pen'), split_mm=0.22, weight=1.0, even=0.4)
+        trace.ink_line_art(sh, full(LINES & ~BL & SKIRT), pens=('maru', 'g_pen'), split_mm=0.22, weight=1.0,
+                           even=0.85, tol=1.2)
         # 4b. the small blossoms the traced lines miss, drawn one by one
         with sh.part('background'):
-            blossoms.draw(sh, FLOWERS, FR.P, S, (RH, RW), (H, W),
+            blossoms.draw(sh, FLOWERS, FR.P, S, (RH, RW), (H, W), far=lambda x, y: x > 1010 and y > 330,
                           heart_tone=lambda m: tone(sh, m, level=0.12, lpi=LPI))
         # 5. eyes
         with sh.part('eyes'):
