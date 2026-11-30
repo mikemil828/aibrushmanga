@@ -24,7 +24,7 @@ Requires Python 3.10+, NumPy, SciPy and Pillow (`pip install -r requirements.txt
 - **Tone and hatching.** Dot, line and sand screentone fixed to the sheet's grid, flat or graded, with hard or soft
   edges; hatching and cross-hatching driven by a darkness map, optionally bent along a direction field.
 - **Effects and pages.** Focus lines, speed lines, flash, halos, panel layouts with manga gutters and slanted edges,
-  borders and captions (bundled Comic Neue font).
+  borders and captions (bundled open fonts for dialogue, sound effects, Japanese and handwritten notes).
 - **Working from a reference.** `prep` measures a reference (darkness, orientation, contour lines), `trace` turns
   it into line art and area tones, and `Frame` maps reference pixels onto the page for hand-placed shapes.
 - **Drawn parts.** `face` (brows, layered irises, eye whites, open mouths, closed eyes, blush, gloom, sweat),
@@ -70,6 +70,9 @@ All in `manga/examples/`, each with its own README:
 Every pull request merged into `main` gets a GitHub release (patch bump by default; label a PR `release:minor`,
 `release:major` or `release:skip` to change that). See [Releases](https://github.com/mikemil828/aibrushmanga/releases).
 
+- **Lettering fonts (#14).** Ten lettering roles (`face=` in `effects.caption`: dialogue, caption, shout, sfx,
+  sfx_outline, sfx_heavy, japanese, japanese_serif, note, note_light) backed by OFL fonts; Japanese text falls back
+  to a kana-capable face automatically.
 - **v0.1.7, 2026-11-30, canopy, rocks and checks (#12).** `nature.canopy` and `nature.rock` (faceted planes),
   `manga.checks` (black/white share against the reference, bare tone cuts), `manga/REFERENCES-WANTED.md`, the
   published-manga look as the house style (`[look] style = "cel"` brings the old look back), forest round 11.
@@ -99,7 +102,7 @@ AGPL-3.0 (see `LICENSE`), the same as upstream. Drawings and paintings you make 
 The manga mode (`manga/`) is this fork's addition to the original work and is under the same AGPL-3.0, with these
 exceptions:
 
-- `manga/fonts/` holds the Comic Neue font, under the SIL Open Font License 1.1 (`manga/fonts/OFL-ComicNeue.txt`).
+- `manga/fonts/` holds the lettering fonts (Comic Neue, Shantell Sans, Bangers, Rampart One, Dela Gothic One, Noto Sans JP and Noto Serif JP subset to JIS X 0208, Kalam, Patrick Hand), all under the SIL Open Font License 1.1 (`manga/fonts/OFL-*.txt`).
 - The `ref.png` reference images in `manga/examples/` (pool_page, rice_field, expressions, expressions_grid,
   forest_path) are artwork by or supplied by the fork's owner (mikemil828), all rights reserved. They are included
   only so the examples can be run and are not covered by the AGPL (see the `REF-LICENSE.txt` beside each).
