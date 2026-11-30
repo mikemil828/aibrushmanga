@@ -46,3 +46,5 @@ manga/examples/pencil_sketch/angles.jsonl
 
 # your own style settings (see manga/settings.default.toml): never tracked, so a pull can't overwrite them
 manga/settings.local.toml
+*.jsonl.new
+*.jsonl.new.d/

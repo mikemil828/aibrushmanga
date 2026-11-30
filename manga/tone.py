@@ -165,7 +165,13 @@ def _level_array(sheet, level):
 
 def _tone(sheet, mask, level, lpi, angle, kind, phase, mode, seed, grain_mm, soft_mm=0.0):
     m = sheet.mask(mask)
-    ys, xs = np.nonzero(m > 0.001)
+    win = getattr(sheet, '_win', None)
+    if win is not None:                                  # quick-try window: only that part of the mask
+        wx0, wy0, wx1, wy1 = win
+        ys, xs = np.nonzero(m[wy0:wy1, wx0:wx1] > 0.001)
+        ys, xs = ys + wy0, xs + wx0
+    else:
+        ys, xs = np.nonzero(m > 0.001)
     if len(ys) == 0:
         return
     y0, y1, x0, x1 = ys.min(), ys.max() + 1, xs.min(), xs.max() + 1

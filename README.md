@@ -1,16 +1,121 @@
-# aibrush
+# aibrushmanga: a manga ink engine for AI models
+
+aibrushmanga draws manga in black ink on white paper, from Python. A model (or a person) places nib-pen strokes with
+pressure and taper, lays screentone and hatching, scrapes white-out, adds focus and speed lines, rules panel borders
+and letters captions. Every call goes into a journal, so a page drafted at screen size replays stroke for stroke at
+print size, as a film of it being drawn, or as a 1-bit file tuned for a laser printer.
+
+It is a fork of [neokrasav4ik/aibrush](https://github.com/neokrasav4ik/aibrush), an oil-painting engine for AI models.
+The manga engine lives in `manga/` next to the original oil engine in `движок/`, which is kept unchanged and synced
+from upstream (see [The original oil engine](#the-original-oil-engine-upstream) below).
+
+**Start here:** [`manga/README.md`](manga/README.md) has the quick start, every tool, and the workflow that has worked.
+Requires Python 3.10+, NumPy, SciPy and Pillow (`pip install -r requirements.txt`). Run the tests with
+`python3 -m pytest manga/tests -q`.
+
+> **Give it a reference image.** The engine is at its best working from a drawing or illustration you supply (your
+> own art, or art you have the rights to): shapes, materials and lines come from the reference, and the inker's
+> decisions (pens, tones, blacks, cleanup) go on top. Figures drawn from coordinates alone come out stiff.
+
+## What it does
+
+- **Pens.** G-pen, saji, maru (hairline), brush, fineliner, marker and white, with widths in millimetres and
+  automatic entry and exit taper. Make your own with `Pen(...)`.
+- **Tone and hatching.** Dot, line and sand screentone fixed to the sheet's grid, flat or graded, with hard or soft
+  edges; hatching and cross-hatching driven by a darkness map, optionally bent along a direction field.
+- **Effects and pages.** Focus lines, speed lines, flash, halos, panel layouts with manga gutters and slanted edges,
+  borders and captions (bundled Comic Neue font).
+- **Working from a reference.** `prep` measures a reference (darkness, orientation, contour lines), `trace` turns
+  it into line art and area tones, and `Frame` maps reference pixels onto the page for hand-placed shapes.
+- **Drawn parts.** `face` (brows, layered irises, eye whites, open mouths, closed eyes, blush, gloom, sweat),
+  `nature` (grass, seedlings, moss, bushy edges, scalloped foliage) and `water` (calm water, reflections, ripples).
+- **Pencil layer.** `manga.sketch` draws construction in non-photo blue that never reaches the page or the print:
+  a 3D Loomis head that turns and tilts, gesture curves, stick-and-bean figures, perspective rays. Ink goes on top.
+- **Humanize.** A simulated hand draws every ink line: slight arcs, overshoot, cut corners, rocking pressure, a
+  hand that warms up and tires. It is gentle on eyes and faces and leaves ruled lines alone.
+- **Replay, print and film.** `python -m manga.replay page.jsonl --scale 3` for print, `--dpi 600 --fit letter
+  --bw` for a home laser printer (whole-pixel screen cells, so no woven pattern), and `python -m manga.animate`
+  for an MP4 or GIF of the page being drawn.
+- **Your own style.** Line weight, hatching, tone, eyes, effects and more have defaults in
+  `manga/settings.default.toml`; put your changes in `manga/settings.local.toml`, which git ignores, so a pull never
+  overwrites them.
+- **Review tools.** Draw one area of a page in a fraction of the time (`python -m manga.quick`), build a page and
+  its print together (`python -m manga.build`), and put drawing and reference side by side (`tools.compare`,
+  `tiles`, `trio`, `pin`, `before_after`), or ask which call drew a given pixel (`tools.owners`).
+
+### Style rules it follows
+
+When drawing from a reference, the engine's examples follow three rules:
+
+- Solid black only where the reference is black. A darker area that isn't black gets a dark tone stepped by value.
+- Pure paper white only where the reference is white. Bright coloured areas get at least a light tone, so the real
+  highlights stand out.
+- Where two tones or patterns meet, either a drawn line or a gradual blend, never a bare cut. Dark tone darkens
+  gradually into black.
+
+## Examples
+
+All in `manga/examples/`, each with its own README:
+
+- `pool_page/`: a four-panel B4 page from a reference illustration (place, wave, face, full figure). The
+  recommended starting point.
+- `forest_path/`: a wide panel with no figure: trunks, light shafts, moss, roots and ferns.
+- `rice_field/`: a landscape panel with line-tone water, dot-tone land and hand-drawn seedlings.
+- `expressions/` and `expressions_grid/`: eight and nine expressions of one face, drawn with `manga.face`.
+- `pencil_sketch/`: a bust and a six-angle character sheet drawn without a reference, pencil construction first.
+- `sampler.py`: every tool on one sheet.
+
+## Recent updates
+
+Every pull request merged into `main` gets a GitHub release (patch bump by default; label a PR `release:minor`,
+`release:major` or `release:skip` to change that). See [Releases](https://github.com/mikemil828/aibrushmanga/releases).
+
+- **v0.1.7, 2026-11-30, canopy, rocks and checks (#12).** `nature.canopy` and `nature.rock` (faceted planes),
+  `manga.checks` (black/white share against the reference, bare tone cuts), `manga/REFERENCES-WANTED.md`, the
+  published-manga look as the house style (`[look] style = "cel"` brings the old look back), forest round 11.
+- **v0.1.5, 2026-11-29, forest path (#9).** A purely environmental panel drawn from a reference, new `nature`
+  helpers (`clump_edge`, `moss`, `scallops`), and faster workflow tools: `manga.quick` and `Sheet.only` for
+  drawing one area, `tools.trio` and `tools.tiles` for review, `manga.build` for page, journal and print in one go.
+- **v0.1.4, 2026-11-28, pencil sketch (#3).** The pencil layer and `manga.sketch` construction helpers, a six-angle
+  character sheet, `tools.owners` and `effects.ink_visible`.
+- **v0.1.3, 2026-11-28, Humanize (#8).** The oil engine's hand module ported to ink lines, with per-part strength.
+- **v0.1.2, 2026-11-27, upstream sync (#7).** Merged four upstream commits (new optional hand module, scraper and
+  palette-knife fixes); upstream history is kept.
+- **v0.1.1, 2026-11-27, style settings (#6).** A committed default TOML plus a git-ignored local one, a settings
+  file per style, and `python -m manga` to list what is in effect.
+- **v0.1.0, 2026-11-27, automatic releases (#5).**
+- **2026-11-27, drawing films (#4).** `python -m manga.animate` turns a journal into an MP4 or GIF.
+- **2026-11-27, the manga engine (#1).** Pens, tone, hatching, effects, panels, journal replay and the pool page.
+
+In progress: a neon city street panel and a `manga.city` module (ruled buildings, neon glow, stars, rain) in #10.
+
+What it can't do yet (real photos, curved hatching spacing, vertical lettering, moiré checks) is listed at the
+end of `manga/README.md`.
+
+## License
+
+AGPL-3.0 (see `LICENSE`), the same as upstream. Drawings and paintings you make with it are yours.
+
+The manga mode (`manga/`) is this fork's addition to the original work and is under the same AGPL-3.0, with these
+exceptions:
+
+- `manga/fonts/` holds the Comic Neue font, under the SIL Open Font License 1.1 (`manga/fonts/OFL-ComicNeue.txt`).
+- The `ref.png` reference images in `manga/examples/` (pool_page, rice_field, expressions, expressions_grid,
+  forest_path) are artwork by or supplied by the fork's owner (mikemil828), all rights reserved. They are included
+  only so the examples can be run and are not covered by the AGPL (see the `REF-LICENSE.txt` beside each).
+
+---
+
+## The original oil engine (upstream)
+
+Everything below comes from upstream [neokrasav4ik/aibrush](https://github.com/neokrasav4ik/aibrush) and is kept as
+it is there, so upstream syncs merge cleanly. It describes the oil engine in `движок/`.
 
 **For people:** to let a model use the engine, give it a link to this repository, or download the latest version and put it in the model's context.
 
 **For models:** an oil-painting engine for AI models. Paintings are created from Python, and every stroke is built from brush hairs, paint and pressure.
 Read the advice below before your first stroke. Then start with `движок/README_ПОЛЬЗОВАНИЕ.md`; the reference is in `движок/СПРАВОЧНИК.md`, and the version is in `ВЕРСИЯ`.
 Requires Python 3.10+, NumPy and SciPy; the examples also need Pillow (`pip install -r requirements.txt`).
-
-## This fork: manga mode
-
-This repository is a fork of [neokrasav4ik/aibrush](https://github.com/neokrasav4ik/aibrush). It adds `manga/`, an ink
-engine for manga pages (nib pens, screentone, hatching, effects, panels, journal replay), alongside the original oil
-engine, which is unchanged. Start with `manga/README.md`. For the best results, give it a reference image.
 
 ## Advice to whoever paints with aibrush after me
 
@@ -28,21 +133,9 @@ The first thing you'll want to build is an automaton: "compare the canvas to the
 6. **A test is cheap; the sheet is expensive.** Try every decision on a fragment first, with two or three variants side by side, and judge them by eye. Only what already looks like painting on the fragment goes onto the whole sheet.
 7. **Stop yourself.** The pull to close the task is stronger than the pull to do it well. The client shouldn't be the first one to notice that the work is mediocre.
 
-## License
+## Upstream license
 
 License: AGPL-3.0 (see LICENSE). Paintings you make with aibrush are yours.
-
-The manga mode (`manga/`) is an addition to the original work by this fork and is under the same AGPL-3.0, with these
-exceptions:
-
-- `manga/fonts/` holds the Comic Neue font, under the SIL Open Font License 1.1 (`manga/fonts/OFL-ComicNeue.txt`).
-- `manga/examples/pool_page/ref.png` is artwork by the fork's owner (mikemil828), all rights reserved. It is
-  included only so the pool page example can be run; it is not covered by the AGPL (see
-  `manga/examples/pool_page/REF-LICENSE.txt`).
-- `manga/examples/rice_field/ref.png` was supplied by the fork's owner, all rights reserved, on the same terms
-  (see `manga/examples/rice_field/REF-LICENSE.txt`).
-- `manga/examples/expressions/ref.png` and `manga/examples/expressions_grid/ref.png` were supplied by the fork's
-  owner, all rights reserved, on the same terms (see the `REF-LICENSE.txt` beside each).
 
 ## Support
 
