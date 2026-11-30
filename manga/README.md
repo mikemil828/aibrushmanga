@@ -24,7 +24,9 @@ to match it. When a reference is coloured art, translate it the way an inker doe
 - Eyes: mostly paper iris with a dark gradient at the top, a small pupil, catch-light and sparkle dots
   (`face.manga_iris`); the lower lid a few dashes (`face.lid_dashes`). The nose is one stroke.
 - A white gap (kuchinuki) separates the figure from a patterned background (`effects.halo`).
-- Hair is a light tone with long tapered strands that follow the flow.
+- Hair (from Michael's hair and head-angle sheets, 2026-11-30): a dark stipple tone in a few flat steps, darker
+  toward the underside and the back, solid black only where the reference is black; thin strand lines along the
+  flow; the light as short white slivers lying along the strands (`manga.hair`).
 - Pure paper only where the reference is white; use the full contrast range (`manga.checks` measures it).
 
 **Going back to the old look.** The older colour-art look (every shade of the reference becomes tone) is kept, not
@@ -32,7 +34,7 @@ removed. Put `[look]` / `style = "cel"` in `manga/settings.local.toml` (see "You
 script with `STYLE=cel`; `python -m manga` shows which look is in effect. Scripts read it with
 `manga.settings.look()`. The branch `look-cel-v1` keeps the last commit where the old look was the default.
 
-The expressions-grid example draws this way by default (`STYLE=manga`). Not built yet: hair as flow, a few flat tone values as a helper, and `tools.manner` (measure a sample's
+The expressions-grid example draws this way by default (`STYLE=manga`). Hair as flow is built (`manga.hair`, 2026-11-30). Not built yet: a few flat tone values as a helper, and `tools.manner` (measure a sample's
 stroke length, width, direction and palette). Environment panels (forest, city) still carry the older
 tone-by-value look and will need a pass when new references arrive.
 
@@ -150,6 +152,7 @@ strength, lines can come off the edge of their tone, and outlines traced in many
 | `prep.ink_contour` | Inks chosen stretches of a shape's edge as hand-length strokes: a ridge where sky meets mountain, a cloud's lit underside, the top of a grove. `keep=` picks the stretches, `style=` varies pen and weight per stretch. |
 | `Frame` | A reference image placed on the page. `P`/`pts` map reference px to page px, `to_ref` and `page_box` map back and boxes across, `up`/`upm` scale arrays and masks, `lay` lays tone from reference-sized masks and levels, `poly`/`disc`/`line` draw hand-placed shapes given in reference px. |
 | `nature` | Drawn vegetation: `blade`, `edge_grass` (blades along a bank's edges, leaning outward), `tufts`, `seedlings` (plants in water, with reflections), `clump_edge` (a mask's edge made into a row of bumps: moss, bushes), `moss` (small bump marks, denser toward the shade), `scallops` (an outline drawn as small arcs), `canopy` (foliage from a lightness map: flat tone steps, clumpy lit masses with leaf arcs on their lower sides, single drawn leaves where near), `rock` (a rock from a mask: lit planes cut into flat steps, thin lines on the plane borders, heavy outline away from the light, cracks, ground shadow; `poly_mask` makes the mask). `depth(y)` sets size and density by distance. |
+| `hair` | A dark hair mass drawn as flow: `flow` (strand direction from the reference with a structure tensor, spread into textureless parts), `radial_flow` (strands falling from a crown point, without a reference), `strands` (tapered strokes along streamlines; `mode='white'` scratches light strands), `highlights` (each bright blob becomes one white sliver along the flow, tapered at both ends), `draw` (all of it: flat stipple steps by value, black only where the reference is black, calm white strands in the black, slivers). See `examples/head_angles`. |
 | `checks` | Measures a finished drawing against its reference: `value_report` (share of solid black and pure paper against the reference, where the drawing is blacker or whiter than it should be, contrast range used) and `blend_check` (bare cuts: sharp steps between two tones with no drawn line on them; pass `lines=checks.line_mask(journal)` for an exact answer). `python -m manga.checks drawing.png ref.png x0 y0 x1 y1 --journal=page.jsonl` prints the notes and writes `checks-overlay.png` (red too black, blue too white, orange bare cuts). |
 | `water` | Still water: `calm_level` (line tone without streaks from things standing in it), `fill_under` (no halos around them), `mirror` (reflections), `ripples`. Use `angle=water.HORIZONTAL` for line tone. |
 | `tools` | Working aids: `gridcrop` (a reference crop with a labelled grid, for reading coordinates), `fragment` (draw functions on a sheet that works only inside a box: exactly what the page has there, without drawing the rest), `quick` (one area of a whole drawing script, by page or reference box), `trio` (previous drawing, new drawing and reference cut to one reference box), `tiles` (drawing and reference cut into matching tiles), `compare` (drawn area beside the reference), `pin` (the page round a review comment pinned at x%, y%, beside the same area of the reference), `cut_parts` (what a panel edge or cut takes off a figure: a sawn-off finger shows up as a small loss from a big piece). `layers` (reference, drawing and masks side by side), `before_after` (a review round on one sheet), `strip` (one part of every figure in a grid), `probe` (colour and classes along a line), `keep` (save a script's masks when `DUMP` is set), `owners` (which stroke, fill or tone drew at a point, with the script line). |
@@ -286,6 +289,11 @@ six-angle sheet, the forest path) and grouped by stage. The example a point came
   construction, then ink over it. Shows the sketch layer and `manga.sketch` (see its README).
 - `examples/forest_path/`: a wide panel with no figure, drawn from a reference image: trunks, light shafts,
   moss, roots and ferns (see its README).
+- `examples/head_angles/`: a bob-haired girl from six angles (front, three-quarter, profile, back, back from
+  above, looking up), re-inked from Michael's reference sheet. Shows `manga.hair` and an eye pass for manga
+  irises read from line art.
+- `examples/hand_poses/`: six hand poses (open palm, relaxed, peace sign, pointing, fist, holding a pencil),
+  re-inked from Michael's reference: the reference's lines as pen strokes, cast shadows as one stipple step.
 - `examples/rice_field/`: a single landscape panel (paddies, village, mountains, a walker) drawn from a reference
   image. It shows line tone for water, dot tone for land, and hand-drawn seedlings and figure (see its README).
 

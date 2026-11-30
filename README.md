@@ -70,6 +70,9 @@ All in `manga/examples/`, each with its own README:
 Every pull request merged into `main` gets a GitHub release (patch bump by default; label a PR `release:minor`,
 `release:major` or `release:skip` to change that). See [Releases](https://github.com/mikemil828/aibrushmanga/releases).
 
+- **v0.1.8, 2026-11-30, hair, head angles and hands.** Michael's hair, head-angle and hand references in
+  `manga/references/`; `manga.hair` (hair as flow: stipple steps, strands, white slivers); two new examples,
+  `head_angles` (six angles of one girl) and `hand_poses` (six hands).
 - **v0.1.7, 2026-11-30, canopy, rocks and checks (#12).** `nature.canopy` and `nature.rock` (faceted planes),
   `manga.checks` (black/white share against the reference, bare tone cuts), `manga/REFERENCES-WANTED.md`, the
   published-manga look as the house style (`[look] style = "cel"` brings the old look back), forest round 11.
