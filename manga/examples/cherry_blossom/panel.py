@@ -36,7 +36,7 @@ sys.path.insert(0, HERE)
 import numpy as np
 from PIL import Image
 from scipy import ndimage as nd
-from manga import Sheet, Frame, tone, trace, effects, face
+from manga import Sheet, Frame, tone, trace, effects, face, geom
 from geo import *
 import prep as zones
 import blossoms
@@ -114,6 +114,11 @@ LINES = (LINES & ~HAIRZ) | (long_((Rd > 0.13) & HAIRZ, 45) & HAIRZ)
 LINES = (LINES & ~SKIRT) | (long_(LINES & SKIRT, 70) & SKIRT)
 # inside the straw brim the woven rings replace the traced texture; its scalloped edge stays traced
 BRIM_IN = nd.binary_erosion(BRIM, iterations=int(7 * S)) & ~HAIRZ
+# blossoms in front of the brim (Michael, round 3 comment): white petal areas, grown over their outlines, keep
+# their traced lines and get no weave
+FRONT = nd.binary_dilation(big(nd.binary_opening(pv(nd.gaussian_filter(V, 2.0)) > 0.87, iterations=3), 400),
+                           iterations=int(4 * S)) & BRIM
+BRIM_IN &= ~FRONT
 LINES &= ~BRIM_IN
 # white strands in the hair and the light streaks of the sheer skirt
 GLINT = long_(((Rl > 0.11) & HAIRZ | (Rl > 0.08) & SKIRT) & (nd.gaussian_filter(Lp, 4) < 0.5), 40)
@@ -161,7 +166,7 @@ def weave(sh):
     dashes staggered against the last like plaited straw, so the brim reads as weave and not as scribble. Dash
     weight follows the value (heavier in the brim's shade); only on the brim, not over its traced lines."""
     cx, cy, rx, ry = zones.HAT_C
-    vis = BRIM & (VP < 0.95) & ~nd.binary_dilation(LINES, iterations=3)
+    vis = BRIM & ~FRONT & (VP < 0.95) & ~nd.binary_dilation(LINES, iterations=3)
     rng = np.random.default_rng(11)
     for ring, t in enumerate(np.arange(0.36, 1.0, 3.6 / ry)):
         circ = 2 * np.pi * t * (rx + ry) / 2                     # ref px round this ring
@@ -213,6 +218,13 @@ def draw(sh):
         with sh.part('background'):
             blossoms.draw(sh, FLOWERS, FR.P, S, (RH, RW), (H, W), far=lambda x, y: x > 1010 and y > 330,
                           heart_tone=lambda m: tone(sh, m, level=0.12, lpi=LPI))
+        # 4c. the path's edges inked: a saji line, firm in the middle, tapering where it runs behind the figure
+        with sh.part('background'):
+            fig = full(pm(P['skirt']) | (HAIRZ & (VP < 0.5)) | FACE)
+            for E in zones.PATH_EDGES:
+                Q = geom.catmull(np.array(E, float), 10)
+                effects.ink_visible(sh, FR.pts(Q), ~nd.binary_dilation(fig, iterations=6), pen='saji',
+                                    pressure=0.75, taper=(1.0, 1.6))
         # 5. eyes
         with sh.part('eyes'):
             for k in IRIS:
