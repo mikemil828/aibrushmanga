@@ -41,7 +41,8 @@ L = ref
 Lf = nd.gaussian_filter(L, 0.7)
 Lb = nd.gaussian_filter(L, 3.0)
 KIND = os.environ.get('KIND', 'dot')                 # the stipple of the reference: 'dot' read better than 'noise'
-HAIR_TONES = (0.88, 0.74, 0.6, 0.46)
+HAIR_TONES = (0.88, 0.74, 0.6, 0.46, 0.28)           # the last: the lit rim, a light stipple
+HAIR_LEVELS = (0.18, 0.32, 0.5, 0.64)
 # Michael's colour version of the same sheet (same drawing, 1920x1080, resized onto the B&W one): its flat colours
 # separate hair, skin, skin shadow and cloth shadow cleanly, where the B&W stipple only gives a blurred grey
 COLOUR_REF = os.path.join(HERE, '..', '..', 'references', 'head-angles-colour.png')
@@ -136,6 +137,11 @@ def zones():
     # the hair's edge is inked by manga.hair as one smooth outline: its traced copy would double it
     lines &= ~nd.binary_dilation(hair_m, iterations=6 if USE_COLOUR else 2)
     if USE_COLOUR:
+        # inside an iris nothing is a line: its dark top and pupil are drawn by the eye pass (the line tracer would
+        # fill them as one black blob)
+        ic = eye_mask(1.05) & (CS > 0.45) & (BLUE < -0.15) & (CV > 0.3)
+        ic = nd.binary_fill_holes(nd.binary_closing(ic, iterations=3)) & eye_mask(1.05)
+        lines &= ~nd.binary_erosion(ic, iterations=3)            # the iris's own rim stays a line
         # the faint rim line just outside the hair breaks into dashes when traced; short pieces there are dropped
         near = nd.binary_dilation(hair_m, iterations=16)
         lab, n = nd.label(lines, structure=np.ones((3, 3)))
@@ -195,6 +201,10 @@ def colour_hair():
     h &= ~eye_mask(1.08, top=0.7)
     # the thin outer rim line beyond the sheen is not hair mass: kept, it broke the outline into dashes
     h = nd.binary_opening(h, iterations=2)
+    # the hair's lit rim is a lighter blue in the colour sheet (a light stipple on the B&W one): it is hair too
+    rim = (BLUE > 0.08) & (CV < 0.75) & (CS > 0.2) & nd.binary_dilation(h, iterations=14) & ~h
+    h |= nd.binary_opening(rim, iterations=1)
+    h = nd.binary_closing(h, iterations=1)
     lab, n = nd.label(h)
     area = nd.sum(h, lab, np.arange(1, n + 1))
     keep = np.zeros(n + 1, bool); keep[1:] = area > 400
@@ -254,23 +264,40 @@ def draw(sh):
         FR.lay(sh, big, lv, kind='line', angle=60.0)
     FR.lay(sh, small, small_lv, kind='line', angle=60.0)
     # the hair
-    r = hair.draw(sh, L, hair_m, FR, np.random.default_rng(5), kind=KIND, tones=HAIR_TONES,
+    r = hair.draw(sh, L, hair_m, FR, np.random.default_rng(5), kind=KIND, tones=HAIR_TONES, levels=HAIR_LEVELS,
                   strand_spacing=13.0, strand_pressure=0.16)
     print('hair', r['strands'], 'strands', r['highlights'], 'highlights', round(time.time() - t0), 's')
     # the eyes: the lash bands and pupils solid where the reference is black
     em = eye_mask(1.05)
     Le = nd.gaussian_filter(L, 1.5)
     iris = nd.binary_opening(em & (Le < 0.72) & (Le > 0.22), iterations=1)
+    if USE_COLOUR:
+        # the colour sheet tells iris (warm, saturated), eye white and skin apart; the B&W grey alone takes the
+        # hair's shadow round the eye for iris too
+        em = em & ~hair_m
+        iris = em & (CS > 0.45) & (BLUE < -0.15) & (CV > 0.3)
+        iris = nd.binary_fill_holes(nd.binary_closing(iris, iterations=3)) & em
     sh.fill(FR.cov(iris), mode='white')
-    tone(sh, FR.upm(iris, soft=1.0), level=0.42, lpi=LPI)
+    if USE_COLOUR:
+        # dark iris above, the lit lower iris a light grey: by the colour's value
+        upper = iris & (CV <= 0.6)
+        tone(sh, FR.upm(upper, soft=1.0), level=0.42, lpi=LPI)
+        tone(sh, FR.upm(iris & ~upper, soft=1.0), level=0.18, lpi=LPI)
+    else:
+        tone(sh, FR.upm(iris, soft=1.0), level=0.42, lpi=LPI)
     # the lower iris is a light grey with the reflection in it, not paper
     low = em & (Le >= 0.72) & (Le < 0.9) & nd.binary_dilation(iris, iterations=4) & ~nd.binary_dilation(lines, iterations=1)
     low = nd.binary_opening(low, iterations=1)
     tone(sh, FR.upm(low, soft=1.0), level=0.2, lpi=LPI)
     eb = em & (nd.gaussian_filter(L, 1.0) < 0.22)
+    if USE_COLOUR:
+        eb = em & (nd.gaussian_filter(CV, 0.5) < 0.22)            # the lash line and pupil only: the iris is brown
     sh.fill(FR.cov(nd.binary_opening(eb, iterations=1)))
     # catch-lights: the white spots inside the iris stay paper
     cl = em & (nd.gaussian_filter(L, 1.0) > 0.85) & nd.binary_dilation(iris, iterations=3)
+    if USE_COLOUR:
+        cl = em & (CV > 0.92) & (CS < 0.15) & nd.binary_dilation(iris, iterations=2) & \
+            ~nd.binary_dilation(~nd.binary_dilation(iris, iterations=2) & em, iterations=0)
     sh.fill(FR.cov(cl), mode='white')
     # the line art, over everything
     n, _ = trace.ink_line_art(sh, FR.upm(lines), pens=('maru', 'g_pen'), split_mm=0.3, even=0.6, weight=0.85,
