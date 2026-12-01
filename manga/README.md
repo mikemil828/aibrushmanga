@@ -63,6 +63,15 @@ screen to a whole-pixel cell with a fixed threshold order, so all dots come out 
 screen has dots of slowly drifting shape, which a laser printer shows as a woven pattern. `--fit` (letter, a4,
 b4, legal) shrinks the page to the paper; leave it out to print at the page's own size.
 
+To see what your own printer does to the engine's lines and tones, print the test page and scan it back:
+`python -m manga.printtest make --out printtest.png` (Letter, 600 dpi, 1-bit) holds blunt lines from 0.03 to
+1.2 mm (horizontal, vertical, diagonal, and white lines in solid black), every pen at five pressures, dot tones at
+42 to 70 lpi, line and noise tones in 13 steps, gradients, hatching, solid black and paper white, two overlapping
+tones (moiré), pixel gratings and lettering sizes. Print it at 100 %, scan at 600 dpi grayscale with auto
+corrections off, then `python -m manga.printtest analyze scan.png --out report` finds the four corner marks (any
+way round on the glass), checks the print scale, and writes `report.txt` (tone gain, lines that vanish, white lines
+that fill in, pen widths), `measurements.csv`, `curves.png` and file-against-scan `compare-*.png` crops.
+
 ## Your own style settings
 
 Line thickness, hatching, screentone, hard or soft shadow edges, panel borders and paper colour all have defaults
@@ -159,6 +168,7 @@ strength, lines can come off the edge of their tone, and outlines traced in many
 | `sketch` | The pencil layer: `Sheet.pencil` draws on it (shown in non-photo blue with `png(..., sketch=True)` or `'only'`, replay `--sketch on`; never in the page or print files), `Sheet.erase` rubs part of it out, `Sheet.clear_sketch` drops it. Construction helpers: `head` (Loomis construction in 3D: cranium ball with flat side planes, ears, jaw, centre and feature lines, from facing us to a full profile and looking up or down; returns the eye, brow, nose, mouth, chin, ear and jaw points for inking), `ellipse` (loose freehand laps), `line` (ruled guide), `curve` (gesture), `figure` (stick-and-bean body), `perspective` (horizon and rays from vanishing points). See `examples/pencil_sketch`. |
 | `face` | The parts an expression is made of: `brow` (a tapered solid shape; `ribbon_of` measures one from a mask), `iris` (cel layers, rim, streaks, pupil, catch-lights), `eye_white` (the lid's shadow), `open_mouth` (black inside, toned tongue with a darker core, paper teeth with shaded corners, one lip line), `blush` (slanted hatching), `blush_tone` (a graded tone that fades out at its edge), `gloom` (vertical line tone for dread), `sweat`, `closed_eye`, `closed_smile`. See `examples/expressions`. |
 | `replay` | `python -m manga.replay journal.jsonl --scale S --out file.png [--bw] [--until N]`, or `--dpi 600 [--fit letter] --bw` for a printer |
+| `printtest` | `python -m manga.printtest make` draws a Letter pen/tone calibration page at 600 dpi; `analyze scan.png --out dir` measures a scan of the printed page (scale, tone gain, line widths, white-line fill-in, pens) against the file. |
 | `build` | `python -m manga.build examples/x/panel.py --print 2` (or `--dpi 600 --fit letter`): runs the script with a new journal, swaps it in only when the run succeeds, then replays the print from it. Use it instead of running the script and the replay by hand, so the print always matches the drawing. |
 | `quick` | `python -m manga.quick examples/x/panel.py --ref-box x0 y0 x1 y1 --out try.png [--old panel.png]`: one area of the drawing, as the full build would draw it, in a fraction of the time; with `--old`, the previous drawing, the try and the reference side by side. |
 | `settings` | `python -m manga` shows the style settings in effect; see "Your own style settings" above. `tone(..., soft_mm=2)` gives one tone a soft edge |

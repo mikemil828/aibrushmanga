@@ -73,6 +73,9 @@ Every pull request merged into `main` gets a GitHub release (patch bump by defau
 - **Hair, head angles and hands (#16).** Michael's hair, head-angle and hand references in
   `manga/references/`; `manga.hair` (hair as flow: stipple steps, strands, white slivers); two new examples,
   `head_angles` (six angles of one girl) and `hand_poses` (six hands).
+- **2026-11-30, pen/tone print test (#13).** `python -m manga.printtest make` draws a Letter 600 dpi calibration
+  page (line widths, pens, tone steps, gradients, hatching, black/white, moiré, gratings, lettering); `analyze`
+  measures a scan of the printed page against the file.
 - **Lettering fonts (#14).** Ten lettering roles (`face=` in `effects.caption`: dialogue, caption, shout, sfx,
   sfx_outline, sfx_heavy, japanese, japanese_serif, note, note_light) backed by OFL fonts; Japanese text falls back
   to a kana-capable face automatically.
