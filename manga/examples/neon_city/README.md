@@ -102,3 +102,9 @@ Street-level line pass: below y=560 between the near buildings the dark threshol
 thinner lines: shop frames, mullions), and the far road takes its tone from the reference's coverage. Still weak: the
 far road is only partly dark (v1's road polygon no longer fits the redrawn road exactly), the crossing's stripes
 break up (v1 hand stripes follow the old picture), poles and signals are v1 hand data and heavier than the reference.
+
+### v2 round 4 (2026-12-01)
+The crossing's stripes are the redrawn reference's own bright shapes inside the crossing quads (opening of L > 0.72),
+no longer hand stripes; the road below the far crossing takes its tone from the reference (dark asphalt, reflections
+as paper). Still weak: the two side crossings at the bottom break into blobs (their quads are v1's and the
+reference's stripes there are fainter), poles and signals are v1 hand data and heavier, the mid walls are flat.

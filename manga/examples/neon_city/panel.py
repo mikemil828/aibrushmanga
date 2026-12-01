@@ -105,11 +105,16 @@ stripes = np.zeros((RH, RW), bool)
 for q in st.crosswalk_stripes():
     stripes |= rpoly(q)
 stripes &= cw
+if NOHAND:
+    # the redrawn reference's own stripes: bright shapes inside the crossing quads (their edges lean as drawn)
+    stripes = cw & nd.binary_opening(nd.gaussian_filter(L, 1.2) > 0.72, iterations=2)
 # the neon's coloured reflections on the wet road run over the crossings (review: the stripes covered them):
 # saturated, bright, smeared downward like the streaks they are
 _sat = nd.gaussian_filter(ref.max(2) - ref.min(2), (10, 1.5))
 crossrefl = (_sat > 0.28) & (nd.gaussian_filter(ref.max(2), (10, 1.5)) > 0.5) & cw
 crossrefl = nd.binary_opening(crossrefl, iterations=2)
+if NOHAND:
+    crossrefl = np.zeros_like(crossrefl)
 
 
 def level_map():
@@ -224,6 +229,12 @@ def level_map():
         q = np.round(np.clip(1.0 - Ln, 0, 1) / 0.08) * 0.08
         q = np.where(Ln < 0.14, 0.84, q * 0.95)
         lv[near] = q[near]
+        # the road below the far crossing: dark wet asphalt in the reference's own coverage, its reflections paper
+        rd = road & (YY >= 640) & ~stripes
+        Lrd = nd.gaussian_filter(MAXC, (3.0, 1.0))
+        qd = np.where(Lrd < 0.14, 0.84, np.round(np.clip(1.0 - Lrd, 0, 1) / 0.08) * 0.08 * 0.95)
+        lv[rd] = qd[rd]
+        near = near | rd
         bn = smooth(nd.gaussian_filter(L, 2.0) < BLACK, 1.5) & near
         blk = (blk & ~near) | bn
     # pure paper only where the reference is white (Michael, round 3): everything lighter than its surroundings
