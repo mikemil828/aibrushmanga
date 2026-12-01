@@ -70,6 +70,9 @@ All in `manga/examples/`, each with its own README:
 Every pull request merged into `main` gets a GitHub release (patch bump by default; label a PR `release:minor`,
 `release:major` or `release:skip` to change that). See [Releases](https://github.com/mikemil828/aibrushmanga/releases).
 
+- **2026-11-30, pen/tone print test (#13).** `python -m manga.printtest make` draws a Letter 600 dpi calibration
+  page (line widths, pens, tone steps, gradients, hatching, black/white, moiré, gratings, lettering); `analyze`
+  measures a scan of the printed page against the file.
 - **Lettering fonts (#14).** Ten lettering roles (`face=` in `effects.caption`: dialogue, caption, shout, sfx,
   sfx_outline, sfx_heavy, japanese, japanese_serif, note, note_light) backed by OFL fonts; Japanese text falls back
   to a kana-capable face automatically.
