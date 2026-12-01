@@ -54,6 +54,7 @@ if USE_COLOUR:
     _r, _g, _b = _c[..., 0], _c[..., 1], _c[..., 2]
     BLUE = nd.gaussian_filter(_b - _r, 1.5)                             # cloth shade is bluish, skin is warm
 HATCH = os.environ.get('HATCH', 'tone')              # 'tone': ruled line tone (closest to the reference's fine hatch); 'pen': loose hand hatching
+CLOTH_LEVEL = 0.1                                    # the shirt's folds: a light stipple, as on the sheet
 HATCH_ANGLE = float(os.environ.get('HATCH_ANGLE', '-55'))
 
 
@@ -133,7 +134,15 @@ def zones():
     keep = np.zeros(n + 1, bool); keep[1:] = area >= 12
     lines = keep[lab]
     # the hair's edge is inked by manga.hair as one smooth outline: its traced copy would double it
-    lines &= ~nd.binary_dilation(hair_m, iterations=2)
+    lines &= ~nd.binary_dilation(hair_m, iterations=6 if USE_COLOUR else 2)
+    if USE_COLOUR:
+        # the faint rim line just outside the hair breaks into dashes when traced; short pieces there are dropped
+        near = nd.binary_dilation(hair_m, iterations=16)
+        lab, n = nd.label(lines, structure=np.ones((3, 3)))
+        area = nd.sum(lines, lab, np.arange(1, n + 1))
+        inside = nd.sum(lines & near, lab, np.arange(1, n + 1))
+        drop = np.zeros(n + 1, bool); drop[1:] = (area < 60) & (inside > 0.8 * area)
+        lines &= ~drop[lab]
     # the frame borders are ruled separately
     ys, xs = frames()
     yy, xx = np.mgrid[:RH, :RW]
@@ -169,7 +178,9 @@ def zones():
     small = keep[lab]
     if USE_COLOUR:
         grey, levels = colour_shadows(hair_m, lines, ys, xs)
-        return hair_m, lines, grey, small & ~grey, levels
+        # the small grey pieces are eye and ear parts (coloured), never the white shirt
+        small &= (CS > 0.12) & ~(grey[0] | grey[1])
+        return hair_m, lines, grey, small, levels
     return hair_m, lines, grey, small, None
 
 
@@ -182,7 +193,12 @@ def colour_hair():
     keep = np.zeros(n + 1, bool); keep[1:] = area > 6000
     h = nd.binary_fill_holes(keep[lab]) & ~nd.binary_opening(CV > 0.75, iterations=2)
     h &= ~eye_mask(1.08, top=0.7)
-    return nd.binary_opening(h, iterations=1)
+    # the thin outer rim line beyond the sheen is not hair mass: kept, it broke the outline into dashes
+    h = nd.binary_opening(h, iterations=2)
+    lab, n = nd.label(h)
+    area = nd.sum(h, lab, np.arange(1, n + 1))
+    keep = np.zeros(n + 1, bool); keep[1:] = area > 400
+    return keep[lab]
 
 
 def colour_shadows(hair_m, lines, ys, xs):
@@ -209,8 +225,8 @@ def colour_shadows(hair_m, lines, ys, xs):
     skin_sh, cloth_sh = out
     cloth_sh &= ~skin_sh
     deep = skin_sh & (CV < 0.78)
-    levels = np.where(deep, 0.34, np.where(skin_sh, 0.24, 0.14)).astype(np.float32)
-    return skin_sh | cloth_sh, levels
+    levels = np.where(deep, 0.34, np.where(skin_sh, 0.24, CLOTH_LEVEL)).astype(np.float32)
+    return (skin_sh, cloth_sh), levels
 
 
 def draw(sh):
@@ -225,10 +241,15 @@ def draw(sh):
     # the reference hatches its skin and cloth shadows by hand: fine pen strokes on a slant, which end on their
     # own at the shadow's edge (a ruled line tone would be cut there); the small grey places inside the eyes and
     # the ear stay tone
-    if HATCH == 'pen':
+    if HATCH == 'pen' and clv is None:
         hatch(sh, FR.up(np.where(big, lv, 0).astype(np.float32)), FR.upm(big, soft=1.0), pen='maru',
               angle=HATCH_ANGLE, spacing_mm=0.24, layers=((0.05, 0.0),), pressure=(0.12, 0.32),
               stroke_mm=(6.0, 14.0), min_mm=0.6, jitter=0.05, angle_jitter=1.0, bow=0.05, seed=21)
+    elif clv is not None:
+        # the sheet hatches skin shadows and stipples cloth: line tone on the skin, a light dot tone on the shirt
+        skin_sh, cloth_sh = big
+        FR.lay(sh, skin_sh, lv, kind='line', angle=60.0)
+        FR.lay(sh, cloth_sh, lv, kind=KIND)
     else:
         FR.lay(sh, big, lv, kind='line', angle=60.0)
     FR.lay(sh, small, small_lv, kind='line', angle=60.0)

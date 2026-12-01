@@ -114,7 +114,8 @@ def draw(sh):
     FR.lay(sh, grey, lv, kind=KIND)
     FR.lay(sh, band, np.full(L.shape, 0.7, np.float32), kind=KIND)
     print('shadows', round(time.time() - t0), 's')
-    n, _ = trace.ink_line_art(sh, FR.upm(lines), pens=('maru', 'g_pen'), split_mm=0.3, even=0.6, weight=1.0,
+    # beta_px 6: a nail tip (two lines nearly touching) is drawn as lines, not filled as a black blob
+    n, _ = trace.ink_line_art(sh, FR.upm(lines), pens=('maru', 'g_pen'), split_mm=0.3, even=0.6, weight=1.0, beta_px=6.0,
                               min_px=1.0, smooth_px=2.5, seed=11)
     print('lines', n, round(time.time() - t0), 's')
     for b in BOXES:
