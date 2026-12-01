@@ -1,7 +1,7 @@
 # aibrushmanga: a manga ink engine for AI models
 
 <p align="center"><img src="manga/examples/cherry_blossom/drawing.gif" width="420"
-alt="The cherry-blossom panel being drawn by the engine, replayed from its journal"></p>
+alt="The cherry-blossom panel being drawn by the engine: pen lines first, then tone and blacks"></p>
 
 aibrushmanga draws manga in black ink on white paper, from Python. A model (or a person) places nib-pen strokes with
 pressure and taper, lays screentone and hatching, scrapes white-out, adds focus and speed lines, rules panel borders

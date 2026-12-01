@@ -38,7 +38,7 @@ redraw it with pens and tone rather than translate colour:
 - `ref-colour.png` is the colour original the screened reference was made from (same framing, supplied by
   Michael in round 6). The blouse folds and the sheer skirt take their value from it: the screened reference's
   stochastic dots give a blotchy value there, the colour one is smooth (`prep.colour_original`, `prep.fold_tone`).
-- `drawing.gif` is the drawing replayed from its journal (`python -m manga.animate page.jsonl --gif drawing.gif`).
+- `drawing.gif` is the drawing replayed from its journal, lines first (`python -m manga.animate page.jsonl --order lines --gif drawing.gif`).
 
 Lessons:
 - A stochastic screen gives a blotchy blurred value. Smooth it more for tone than for the black mask.
