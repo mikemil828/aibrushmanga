@@ -278,7 +278,10 @@ def draw(sh):
             weave(sh)
         # 3. hair: white strands scraped out of the tone
         with sh.part('hair'):
-            sh.fill(full(nd.gaussian_filter(GLINT.astype(np.float32), 0.8) > 0.35), mode='white')
+            gl = nd.gaussian_filter(GLINT.astype(np.float32), 0.8) > 0.35
+            sh.fill(full(gl), mode='white')
+            # the skirt's shine streaks a little darker (Michael, round 6): a light tone back over them
+            tone(sh, full(gl & SKIRT), level=0.32, lpi=LPI)
         # 4. ink lines with the reference's widths
         trace.ink_line_art(sh, full(LINES & ~BL & ~SKIRT), pens=('maru', 'g_pen'), split_mm=0.22, weight=1.0, even=0.4)
         trace.ink_line_art(sh, full(LINES & ~BL & SKIRT), pens=('maru', 'g_pen'), split_mm=0.22, weight=1.0,
