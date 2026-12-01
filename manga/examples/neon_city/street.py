@@ -62,14 +62,14 @@ FAR_STRIPES = [(958 + 12.5 * i, 6.5) for i in range(14)]
 FAR_BAND = (600, 616)
 
 
-def crosswalk_stripes():
+def crosswalk_stripes(x0=737, pitch=31.8, n=14, w=19, top=827):
     """Stripe quads (reference px). The main crossing's stripe edges run to the vanishing point; the two side
     crossings have stripes across them, tilted with their near edge."""
     vx, vy = 1062, 470
     out = []
-    for i in range(14):                                   # main crossing: bottom edge at y 905
-        xa, xb = 737 + 31.8 * i, 737 + 31.8 * i + 19
-        ya, yb = 905, 827
+    for i in range(n):                                    # main crossing: bottom edge at y 905
+        xa, xb = x0 + pitch * i, x0 + pitch * i + w
+        ya, yb = 905, top
         f = (ya - yb) / (ya - vy)
         out.append([(xa + (vx - xa) * f, yb), (xb + (vx - xb) * f, yb), (xb, ya), (xa, ya)])
     for q, (n, fill) in ((SIDE_CROSS_L, SIDE_BARS['L']), (SIDE_CROSS_R, SIDE_BARS['R'])):

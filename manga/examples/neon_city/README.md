@@ -114,3 +114,11 @@ Poles and signal arms drawn 25% slimmer with `LSRC=manga`. Tried replacing the h
 with the extracted lines alone: the poles vanished and the lamp arms became filled blobs, so the hand data stays.
 Still weak: the hand poles and signal heads sit a little off the redrawn picture's (they were read from the coloured
 one), the near crossing's stripes are broken by the vertical reflection streaks, the side crossings are blobby.
+
+### v2 round 6 (2026-12-01)
+Checked v1's poles, lamps and signals against the redrawn reference: they line up within a few px, so they stay.
+The main crossing's stripes are hand quads again, refitted to the redrawn reference (rows 846 and 902 measured:
+13 stripes, 34 px pitch, 21 px wide, edges to the vanishing point; `street.crosswalk_stripes` takes these as
+arguments), with dark asphalt between them. Detection had merged the left stripes with the reflections.
+Still weak: the side crossings at the bottom are blobby, the stripes lack the reference's thin outline, the taxi's
+reflection is a hatched block, and the mid walls are flat.
