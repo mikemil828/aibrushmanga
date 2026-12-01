@@ -129,3 +129,12 @@ dark asphalt gaps, instead of detection blobs; `crosswalk_stripes(side_bars=...)
 car mirrored at half height: dark tone, black glass, dark wheel rings, one headlight streak.
 Still weak: the mid walls and sky are lighter and flatter than the reference, mirrored walker shapes from v1 sit on
 the near road, the stripes have no thin outline, sign glyphs only outlined.
+
+### v2 round 8 (2026-12-01)
+Measured the panel against the redrawn reference in a 8x6 grid: mean value already within 0.01, but local contrast
+20-30% low everywhere. Wall and sky tone now push each place from its 12 px surroundings (x0.6) before the steps are
+cut (contrast 0.105 vs the reference's 0.104; black still decided on the unboosted value). Line pass: a 0.7 px blur
+joins lines the dot screen breaks, threshold 0.36, weight 1.25, and the long building edges are ruled with a G-pen.
+On the near buildings only straight lines over 33 px are traced, so the reference's rain streaks no longer turn
+into outlined drips. Still weak: a few drips remain on the near left building, the reference's wall stipple has
+more texture than an even dot screen, glyphs only outlined.

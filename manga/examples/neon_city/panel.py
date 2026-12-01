@@ -133,7 +133,7 @@ def level_map():
     # sky: a soft gradation, not steps
     Ls = nd.gaussian_filter(L, 3)
     sky = back & ~far
-    lv[sky] = (np.clip(1.05 - 1.35 * Ls, 0.0, 0.8) if os.environ.get('LSRC') == 'manga' else np.clip(0.9 - 1.6 * Ls, 0.1, 0.72))[sky]
+    lv[sky] = (np.clip(1.1 - 1.35 * (Ls + 0.6 * (Ls - nd.gaussian_filter(Ls, 12))), 0.0, 0.84) if os.environ.get('LSRC') == 'manga' else np.clip(0.9 - 1.6 * Ls, 0.1, 0.72))[sky]
     # far city: flat, a step darker than the sky round it; its lit windows paper
     lv[far] = 0.62
     # the end of the street: drawn towers, dark at the top and dissolving into the glow toward the street
@@ -236,8 +236,12 @@ def level_map():
         # solid black only where it is black
         near = ((XX < 335) & (YY > 590)) | ((XX > 1525) & (YY > 545)) | (build & ~signs & ~far & ~back & ~towers & (YY < 640))
         Ln = nd.gaussian_filter(L, 1.0)
+        # round 8: the reference's local contrast (measured 20-30% above the panel's everywhere) is kept by
+        # pushing each place away from its 12 px surroundings before the tone is cut in steps
+        Ln0 = Ln
+        Ln = np.clip(Ln + 0.6 * (Ln - nd.gaussian_filter(Ln, 12)), 0, 1)
         q = np.round(np.clip(1.0 - Ln, 0, 1) / 0.08) * 0.08
-        q = np.where(Ln < 0.14, 0.84, q * 0.95)
+        q = np.where(Ln0 < 0.14, 0.84, np.minimum(q * 0.95, 0.76))   # black decided on the unboosted value
         lv[near] = q[near]
         # the road below the far crossing: dark wet asphalt in the reference's own coverage, its reflections paper
         rd = road & (YY >= 640) & ~stripes
@@ -329,7 +333,9 @@ def segments():
     """The buildings' ruled edges (computed once: the tone areas and the ink both use them)."""
     global _SEGS
     if _SEGS is None:
-        _SEGS = city.ruled_lines(L, vp=VP, mask=(build | fg) & ~signs, contrast=0.06, min_len=20)
+        # v2: v1's colour zones (signs especially) sit a little off the redrawn picture and hid its edges
+        msk = ~road if NOHAND else (build | fg) & ~signs
+        _SEGS = city.ruled_lines(L, vp=VP, mask=msk, contrast=0.06, min_len=20)
     return _SEGS
 
 
@@ -923,21 +929,32 @@ def reflections(sh):
 def line_mask():
     """The reference's drawn lines apart from its dot screen: dark pixels that survive an opening with a 15 px line
     in some direction (dots are 2 px, lines are long), minus the dense dark places, which are black areas."""
-    thr = np.where((YY > 560) & (XX > 330) & (XX < 1525), 0.42, 0.3)     # street level: paler, thinner lines
-    dark = RAWL < thr
+    thr = np.where((YY > 560) & (XX > 330) & (XX < 1525), 0.45, 0.36)    # street level: paler, thinner lines
+    dark = nd.gaussian_filter(RAWL, 0.7) < thr       # round 8: a light blur joins lines the dot screen breaks
     out = np.zeros_like(dark)
     for a in np.linspace(0, np.pi, 12, endpoint=False):
         k = np.zeros((15, 15), bool)
         for t in np.linspace(-7, 7, 60):
             k[int(round(7 + t * np.sin(a))), int(round(7 + t * np.cos(a)))] = True
         out |= nd.binary_opening(dark, structure=k)
-    dense = nd.gaussian_filter(dark.astype(np.float32), 3) > 0.6
-    return out & ~dense
+    dense = nd.gaussian_filter(dark.astype(np.float32), 3) > 0.8          # round 8: was 0.6, ate wall outlines
+    # round 8: on the dark near buildings the traced lines are the reference's rain streaks, outlined into drips;
+    # their edges come from the ruled lines instead
+    nearb = ((XX < 335) & (YY > 590)) | ((XX > 1525) & (YY > 545))
+    longl = np.zeros_like(dark)
+    for a in np.linspace(0, np.pi, 24, endpoint=False):
+        k = np.zeros((33, 33), bool)
+        for t in np.linspace(-16, 16, 130):
+            k[int(round(16 + t * np.sin(a))), int(round(16 + t * np.cos(a)))] = True
+        longl |= nd.binary_opening(dark & nearb, structure=k)
+    # there only lines straight over 33 px stay (edges, rails, frames); the curved drips go
+    return (out & ~dense & ~nearb) | (longl & ~(nd.gaussian_filter(dark.astype(np.float32), 3) > 0.9))
 
 
 def inklines(sh):
     m = line_mask()
-    n, beta = trace.ink_line_art(sh, upm(m), pens=('maru', 'g_pen'), min_len_px=14, seed=41000, weight=1.0, even=0.6)
+    n, beta = trace.ink_line_art(sh, upm(m), pens=('maru', 'g_pen'), min_len_px=14, seed=41000, weight=1.25, even=0.6,
+                                  beta_px=8.0)   # round 8: thick blobs were filled as black drips
     return n
 
 
@@ -992,6 +1009,9 @@ def draw(sh, parts=('base', 'sky', 'neon', 'ruled', 'cross', 'wires', 'furniture
             out['neon'] = neon(sh)
         if 'ruled' in parts and os.environ.get('LSRC') == 'manga':
             out['inklines'] = inklines(sh)           # the redrawn reference's own lines, inked
+            # round 8: the long building edges ruled too; traced, the dot screen breaks them into stubs
+            out['ruled'] = city.rule(sh, [s for s in segments() if np.hypot(s[2] - s[0], s[3] - s[1]) > 40],
+                                     to_page=P, pen='g_pen', pressure=(0.4, 0.75), strength=(0.06, 0.25))
         elif 'ruled' in parts:
             out['ruled'] = ruled(sh)
         if 'ruled' in parts:
