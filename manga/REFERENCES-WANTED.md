@@ -10,6 +10,10 @@ before the next round instead of after it. Move a line to "Got it" when a refere
 | Rocks and stone | Smooth tone blob with no planes or cracks | A rock close-up with clear light and shade, and an inked rock if you have one | 2026-11-29 |
 | Small far signs and distant detail | Lost in glow or noise | A crop of the far signs at full size | 2026-11-29 |
 | Vehicles | Drawn as flat cutouts; planes only after several rounds | A car from three angles (front, side, three-quarter) | 2026-11-29 |
+| Cherry tree crown at a distance (samurai duel) | The flower helper draws single flowers; a far crown of hundreds of tiny flowers comes out as a blank paper mass with a few flowers on it | A close crop of a blossoming crown about 3-5 m away, ideally one inked in the manga look | 2026-12-01 |
+| Pagoda roofs (samurai duel) | The dark roofs become a black mass; tile rows and bracket sets are lost | A pagoda or temple roof close-up at night (tiles, eaves, bracket sets), clean and large | 2026-12-01 |
+| Katana blades and a clash spark (samurai duel) | Blade edges come out bumpy from tracing; the spark is a generic flash | A sword close-up (blade, guard, wrapped hilt) and one inked sword-clash spark | 2026-12-01 |
+| Lit stone lantern (samurai duel) | The glowing window with its lattice turns to paper with black junk | A stone lantern close-up with its window lit | 2026-12-01 |
 
 ## Got it
 

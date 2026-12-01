@@ -1,0 +1,35 @@
+# Samurai duel
+
+A tall single panel drawn from Michael's QWEN-Manga ComfyUI reference: two samurai at night, one in a black
+robe shouting with his sword raised, one in a white robe blocking, blades crossed in a spark in front of the
+moon, with pagodas, a pine, a cherry tree, a stone lantern and wet paving stones.
+
+```
+python3 manga/examples/samurai_duel/prep.py                              # measures the reference -> parts.npz (8 s)
+python3 -m manga.build manga/examples/samurai_duel/panel.py --print 2    # panel.png + journal + print
+python3 -m manga.review manga/examples/samurai_duel/panel.py            # tiles, checks, before/after
+python3 -m manga.quick manga/examples/samurai_duel/panel.py --ref-box 440 380 820 720 --out try.png   # the faces
+```
+
+`ref.png` (1184 x 1760) and `ref-colour.png` were supplied by the fork owner and are all rights reserved, not
+under the AGPL; see `REF-LICENSE.txt`.
+
+The decisions are at the top of `panel.py`. In short:
+
+- The reference is already a screened manga page: its value (screen blurred away, lines taken out first) sets
+  one 60 lpi dot tone, black only where it is black, and its ink lines become pen strokes.
+- **The colour original was not the same framing.** It came 1152 x 1728, 2-3% smaller, with a slightly
+  different aspect. `prep.colour_original`'s shift search found it at correlation 0.72 only, so prep was done
+  once by hand: SIFT points on both images, an affine fit with RANSAC (920 points, about 1 px left over),
+  and the warped image saved as `ref-colour.png`. It is used for the white robe's fold shading.
+- **Faces, hair, skin and the white robe take the reference's own dark pixels as lines** (blurred 0.7 px, under
+  0.55, specks dropped), not the Hessian ridges the background uses: at this face size the ridge filter swelled
+  the thin eye, nose and mouth lines into blobs and lost the profile. In the hair only near-black counts (the
+  dark-stippled gaps between strands stay tone); in the robe only ridge-shaped dark counts (its fold shadows are
+  stippled).
+- Paper point: 0.85 on the figures (lightly dotted skin and cloth go to paper, Michael's rule), easing to 0.94
+  in the background, so the night's light stipple (lit sky, wet stones) stays a light tone instead of paper. The
+  two meet through a blur of a few mm, never a cut.
+- The moon is a paper disc with one thin rim, inked only where sky surrounds it (not across the blade).
+- The spark: the reference's own burst plus thin radial flash lines (`effects.flash`).
+- The cherry tree's small flowers are drawn with `manga.blossom` at half the girl panel's size.
