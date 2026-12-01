@@ -101,6 +101,7 @@ IRIS_ALL = IRIS['left'] | IRIS['right']
 EYEBOX = np.zeros((PH, PW), bool)
 for x0, y0, x1, y1 in zones.EYEZ.values():
     EYEBOX[int(y0 * S):int(y1 * S), int(x0 * S):int(x1 * S)] = True
+BLOUSE = np.zeros((PH, PW), bool); BLOUSE[int(640 * S):int(1180 * S), int(330 * S):int(1060 * S)] = True
 FACE_EYE = nd.binary_dilation(FACE, iterations=int(2 * S))        # the eye box only where it lies on the face
 EYEBOX &= FACE_EYE
 
@@ -108,7 +109,7 @@ EYEBOX &= FACE_EYE
 LINES = big((Rd > 0.09) & (nd.gaussian_filter(Lp, 1.2) < 0.62), 60)
 LINES &= ~nd.binary_dilation(IRIS_ALL, iterations=2) & ~BLUSH & ~(DOTZ & ~EYEBOX)
 # inside the hair the screen is dark too: only long strand lines count there
-LINES = (LINES & ~HAIRZ) | (long_((Rd > 0.13) & HAIRZ, 45) & HAIRZ)
+LINES = (LINES & ~HAIRZ) | (long_((Rd > 0.10) & HAIRZ, 38) & HAIRZ)     # round 5: more of the fine strands
 # white strands in the hair
 # the sheer skirt's fold lines: only long ones, so the stipple texture doesn't make them bumpy
 LINES = (LINES & ~SKIRT) | (long_(LINES & SKIRT, 70) & SKIRT)
@@ -230,8 +231,12 @@ def draw(sh):
         lv = np.where(BLUSH | (EYEBOX & FACE), 0, lv)
         # in the hair the tone darkens smoothly into the black mass (blend rule): lift it toward the black nearby
         near_black = nd.gaussian_filter((BL & HAIRZ).astype(np.float32), 10)
-        lv = np.where(HAIRZ & (VP < 0.5), np.minimum(np.maximum(nd.gaussian_filter(lv, 3), 0.97 * np.clip(near_black * 2.2, 0, 1)), 0.97), lv)
+        lv = np.where(HAIRZ & (VP < 0.5), np.minimum(np.maximum(nd.gaussian_filter(lv, 5), 0.97 * np.clip(near_black * 2.2, 0, 1)), 0.97), lv)
         lv = np.where(BRIM, lv * 0.8, lv)                             # the weave lines carry the rest
+        # the blouse: its fold shading as soft shapes, not specks (round 5)
+        bl = BLOUSE & ~HAIRZ & ~FACE & ~SKIRT
+        lv = np.where(bl, np.clip(nd.gaussian_filter(lv, 4) * 1.8, 0, 0.32), lv)
+        lv = np.where(bl & (lv < 0.06), 0, lv)
         tone(sh, full((lv > 0.02) & ~BL), level=full(lv.astype(np.float32)), lpi=LPI)
         sh.fill(full(nd.gaussian_filter(GROUND_PETALS.astype(np.float32), 1.2) > 0.45), mode='white')
         # 2. the true blacks
