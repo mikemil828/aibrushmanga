@@ -72,7 +72,7 @@ def inside_boxes(margin):
 
 
 def zones():
-    inner = inside_boxes(5)
+    inner = inside_boxes(9)
     # line art: thin marks darker than what is round them (faint creases too), inside the boxes; stipple specks
     # (tiny components) are not lines
     local = nd.uniform_filter(L, 9)
@@ -89,6 +89,9 @@ def zones():
     band = keep[lab]
     band &= lines
     lines &= ~band
+    # but the band's edge against the paper is the object's contour, and stays a line (the pencil's underside)
+    paper = nd.gaussian_filter(L, 1.0) > 0.8
+    lines |= band & ~nd.binary_erosion(band, iterations=2) & nd.binary_dilation(paper, iterations=2)
     # stipple shadows: places that read grey once the specks are blurred, away from the lines, as clean shapes
     grey = (nd.gaussian_filter(L, 4) < 0.9) & ~nd.binary_dilation(lines, iterations=2) & inside_boxes(8)
     grey = nd.binary_opening(grey, iterations=2)

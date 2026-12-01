@@ -27,7 +27,7 @@ from scipy import ndimage as nd
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, '..', '..', '..'))
-from manga import Sheet, Frame, tone, trace, effects, hair  # noqa: E402
+from manga import Sheet, Frame, tone, trace, effects, hair, hatch  # noqa: E402
 
 REF = os.path.join(HERE, '..', '..', 'references', 'head-angles.png')
 ref = np.asarray(Image.open(REF).convert('L'), np.float32) / 255
@@ -42,6 +42,8 @@ Lf = nd.gaussian_filter(L, 0.7)
 Lb = nd.gaussian_filter(L, 3.0)
 KIND = os.environ.get('KIND', 'dot')                 # the stipple of the reference: 'dot' read better than 'noise'
 HAIR_TONES = (0.88, 0.74, 0.6, 0.46)
+HATCH = os.environ.get('HATCH', 'tone')              # 'tone': ruled line tone (closest to the reference's fine hatch); 'pen': loose hand hatching
+HATCH_ANGLE = float(os.environ.get('HATCH_ANGLE', '-55'))
 
 
 def frames():
@@ -94,6 +96,20 @@ def zones():
     # but not into the eyes, whose lash band and iris top touch the fringe: an eye is dark only in a small patch,
     # so seen through a wide blur it is much lighter than hair
     hair_m &= ~eye_mask(1.08, top=0.7)
+    # paper that reaches into the hair from the face or the background (the slits between fringe locks, the
+    # forehead under the fringe tips) is not hair, even where the soft mask closed over it; light patches held
+    # inside the hair (the highlights) are not connected to that paper and stay
+    light = nd.gaussian_filter(L, 1.0) > 0.8
+    lab, n = nd.label(light)
+    area = nd.sum(light, lab, np.arange(1, n + 1))
+    keep = np.zeros(n + 1, bool); keep[1:] = area > 20000
+    # a patch of paper cut off from the face only by a thin line (a brow line under the fringe) is paper too:
+    # a highlight has hair all round it, wider than a line
+    near = nd.binary_dilation(keep[lab], iterations=5)
+    touch = np.zeros(n + 1, bool)
+    touch[np.unique(lab[near & light])] = True
+    keep |= touch & np.r_[False, area >= 60]
+    hair_m &= ~nd.binary_dilation(keep[lab], iterations=1)
     hair_m = nd.binary_opening(hair_m, iterations=2)
     # line art: thin marks darker than what is round them (so faint lines count too: nose, mouth, folds),
     # outside the hair's inside; stipple specks (tiny components) are not lines
@@ -109,9 +125,9 @@ def zones():
     ys, xs = frames()
     yy, xx = np.mgrid[:RH, :RW]
     for v in ys:
-        lines &= np.abs(yy - v) > 5
+        lines &= np.abs(yy - v) > 9
     for v in xs:
-        lines &= np.abs(xx - v) > 5
+        lines &= np.abs(xx - v) > 9
     # stipple shadows outside the hair: places that read grey once the specks are blurred, minus the lines
     grey = (nd.gaussian_filter(L, 4) < 0.9) & ~nd.binary_dilation(lines, iterations=5) & \
         ~nd.binary_dilation(hair_m, iterations=6)
@@ -122,6 +138,11 @@ def zones():
     area = nd.sum(grey, lab, np.arange(1, n + 1))
     keep = np.zeros(n + 1, bool); keep[1:] = area >= 300
     grey = keep[lab]
+    # a shadow runs up to the line that casts it (under the jaw, along a fold), with no paper slit before it
+    grey |= nd.binary_dilation(grey, iterations=6) & ~nd.binary_dilation(lines, iterations=1) & \
+        nd.binary_dilation(lines, iterations=6) & ~nd.binary_dilation(hair_m, iterations=3) & \
+        (nd.gaussian_filter(L, 2) < 0.93)
+    grey = nd.binary_closing(grey, iterations=2) & ~lines
     for v in ys:
         grey &= np.abs(yy - v) > 8
     for v in xs:
@@ -132,18 +153,25 @@ def zones():
     lab, n = nd.label(small)
     area = nd.sum(small, lab, np.arange(1, n + 1))
     keep = np.zeros(n + 1, bool); keep[1:] = (area >= 20) & (area < 3000)
-    grey |= keep[lab]
-    return hair_m, lines, grey
+    return hair_m, lines, grey, keep[lab]
 
 
 def draw(sh):
     t0 = time.time()
-    hair_m, lines, grey = zones()
+    hair_m, lines, big, small = zones()
     # shadows on skin and cloth: one stipple step each, by value
     Lg = nd.gaussian_filter(L, 2.5)
     lv = np.select([Lg < 0.55, Lg < 0.78], [0.5, 0.26], 0.14).astype(np.float32)
-    # the reference hatches its skin and cloth shadows: line tone on a slant
-    FR.lay(sh, grey, lv, kind='line', angle=60.0)
+    # the reference hatches its skin and cloth shadows by hand: fine pen strokes on a slant, which end on their
+    # own at the shadow's edge (a ruled line tone would be cut there); the small grey places inside the eyes and
+    # the ear stay tone
+    if HATCH == 'pen':
+        hatch(sh, FR.up(np.where(big, lv, 0).astype(np.float32)), FR.upm(big, soft=1.0), pen='maru',
+              angle=HATCH_ANGLE, spacing_mm=0.24, layers=((0.05, 0.0),), pressure=(0.12, 0.32),
+              stroke_mm=(6.0, 14.0), min_mm=0.6, jitter=0.05, angle_jitter=1.0, bow=0.05, seed=21)
+    else:
+        FR.lay(sh, big, lv, kind='line', angle=60.0)
+    FR.lay(sh, small, lv, kind='line', angle=60.0)
     # the hair
     r = hair.draw(sh, L, hair_m, FR, np.random.default_rng(5), kind=KIND, tones=HAIR_TONES,
                   strand_spacing=13.0, strand_pressure=0.16)
