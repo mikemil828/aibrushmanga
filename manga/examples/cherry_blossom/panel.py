@@ -36,7 +36,7 @@ sys.path.insert(0, HERE)
 import numpy as np
 from PIL import Image
 from scipy import ndimage as nd
-from manga import Sheet, Frame, tone, trace, effects, face, geom
+from manga import Sheet, Frame, tone, trace, effects, face, geom, prep
 from geo import *
 import prep as zones
 import blossoms
@@ -189,6 +189,38 @@ def weave(sh):
                       taper=(0.12, 0.12))
 
 
+def eye(sh, k):
+    """One iris drawn the way Michael's eye sheet does it (round 4): a heavy rim, a dark outer band under a
+    lighter inner ring, the darkest tone under the lid, a light crescent low in the iris with thin scraped
+    streaks fanning down from the pupil, a tall oval pupil, one big catch-light and two small ones. A finer
+    screen (85 lpi) than the page's, so the eye is the sharpest thing on it."""
+    ix, iy, irx, iry = zones.IRIS[k]
+    px, py, prx, pry = zones.PUPIL[k]
+    m = IRIS_VIS[k]
+    yy, xx = YY / S, XX / S                                   # reference px
+    u, v = (xx - ix) / irx, (yy - iy) / iry
+    r = np.sqrt(u * u + v * v)
+    lv = np.where(r > 0.72, 0.72, 0.46)                        # dark outer band, lighter ring inside
+    lv = np.where(v < -0.25, np.maximum(lv, 0.78 - 0.5 * (v + 0.25)), lv)      # darkest under the lid
+    cres = np.clip(1 - np.hypot((xx - px) / (0.62 * irx), (yy - (py + 0.55 * iry)) / (0.38 * iry)), 0, 1)
+    lv = lv * (1 - 0.85 * np.clip(cres * 2.2, 0, 1))           # the light crescent low in the iris
+    lv = nd.gaussian_filter(lv.astype(np.float32), 1.2)
+    sh.fill(full(m), mode='white')
+    tone(sh, full(m), level=full(np.where(m, lv, 0).astype(np.float32)), lpi=85)
+    rng = np.random.default_rng(13 if k == 'left' else 17)
+    for a in np.linspace(0.18 * np.pi, 0.82 * np.pi, 9) + rng.normal(0, 0.05, 9):      # streaks, scraped white
+        r0, r1 = 0.42, rng.uniform(0.66, 0.8)
+        p0 = FR.P(px + r0 * irx * np.cos(a), py + r0 * iry * np.sin(a))
+        p1 = FR.P(px + r1 * irx * np.cos(a), py + r1 * iry * np.sin(a))
+        sh.stroke([p0, p1], pen='maru', pressure=0.3, mode='white', taper=(0.2, 0.4))
+    face.ink_shape(sh, full(PUPIL[k] & m), sigma=1.0)
+    prep.ink_outline(sh, full(m), pen='g_pen', pressure=(0.85, 1.0), sigma=1.0, min_len=6, seed=3)
+    lx, ly, lr = zones.LIGHT[k]
+    sh.fill(full(ellipse((lx, ly), lr * 1.15, lr * 1.05)), mode='white')
+    for dx, dy, rr in ((0.45, 0.42, 0.11), (-0.40, 0.30, 0.07)):                       # two small lights
+        sh.fill(full(ellipse((ix + dx * irx, iy + dy * iry), rr * irx, rr * irx) & m), mode='white')
+
+
 def draw(sh):
     o = M
     with sh.clip(PANEL):
@@ -218,24 +250,16 @@ def draw(sh):
         with sh.part('background'):
             blossoms.draw(sh, FLOWERS, FR.P, S, (RH, RW), (H, W), far=lambda x, y: x > 1010 and y > 330,
                           heart_tone=lambda m: tone(sh, m, level=0.12, lpi=LPI))
-        # 4c. the path's edges inked: a saji line, firm in the middle, tapering where it runs behind the figure
+        # 4c. the path's outline where Michael marked it: one saji line each side, stopping at the figure
         with sh.part('background'):
-            fig = full(pm(P['skirt']) | (HAIRZ & (VP < 0.5)) | FACE)
+            fig = full(nd.binary_dilation(pm(P['skirt']) | (HAIRZ & (VP < 0.5)), iterations=4))
             for E in zones.PATH_EDGES:
-                Q = geom.catmull(np.array(E, float), 10)
-                effects.ink_visible(sh, FR.pts(Q), ~nd.binary_dilation(fig, iterations=6), pen='saji',
-                                    pressure=0.75, taper=(1.0, 1.6))
+                Q = geom.catmull(np.array(E, float), 12)
+                effects.ink_visible(sh, FR.pts(Q), ~fig, pen='saji', pressure=0.8, taper=(0.8, 1.2))
         # 5. eyes
         with sh.part('eyes'):
             for k in IRIS:
-                face.manga_iris(sh, full(IRIS_VIS[k]), pupil=full(PUPIL[k]),
-                                lights=None, solid=0.14, fade=1.05, peak=0.72, pupil_r=0.001, sparkles=0,
-                                rim=0.8, seed=3)
-                face.ink_shape(sh, full(PUPIL[k] & IRIS_VIS[k]), sigma=1.2)
-                sh.fill(full(LIGHT[k]), mode='white')
-                # a second, small catch-light low on the far side, as on Michael's eye sheet
-                ix, iy, irx, iry = zones.IRIS[k]
-                sh.fill(full(ellipse((ix + 0.42 * irx, iy + 0.40 * iry), 2.6, 2.2) & IRIS_VIS[k]), mode='white')
+                eye(sh, k)
             face.ink_shape(sh, full(LASH), sigma=1.3)
         # 6. freckles, dots and blush
         with sh.part('face'):
