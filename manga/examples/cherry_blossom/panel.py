@@ -114,7 +114,7 @@ EYEBOX &= FACE_EYE
 
 # ---- the reference's ink lines (dark ridges), without screen specks
 LINES = big((Rd > 0.09) & (nd.gaussian_filter(Lp, 1.2) < 0.62), 60)
-LINES &= ~nd.binary_dilation(IRIS_ALL, iterations=2) & ~BLUSH & ~(DOTZ & ~EYEBOX)
+LINES &= ~nd.binary_dilation(IRIS_ALL, iterations=int(5 * S)) & ~BLUSH   # the irises draw their own round rim & ~(DOTZ & ~EYEBOX)
 # inside the hair the screen is dark too: only long strand lines count there
 LINES = (LINES & ~HAIRZ) | (long_((Rd > 0.10) & HAIRZ, 38) & HAIRZ)     # round 5: more of the fine strands
 # white strands in the hair
@@ -150,7 +150,7 @@ _near = nd.binary_dilation(IRIS_ALL, iterations=int(5 * S))
 LASH = np.isin(_lab, np.unique(_lab[_near & LASH]))
 PUPIL = {k: ellipse(v[:2], v[2], v[3]) for k, v in zones.PUPIL.items()}
 LIGHT = {k: ellipse(v[:2], v[2], v[2]) for k, v in zones.LIGHT.items()}
-IRIS_VIS = {k: ir & ~nd.binary_dilation(LASH, iterations=1) for k, ir in IRIS.items()}
+IRIS_VIS = {k: ir for k, ir in IRIS.items()}     # whole iris: the lash band is inked over it, no paper gap
 
 # ---- freckles and the dots under the eyes: small dark specks
 spk = (Ls < 0.45) & DOTZ & FACE & ~IRIS_ALL & ~nd.binary_dilation(LASH, iterations=3)
@@ -222,7 +222,24 @@ def eye(sh, k):
         p1 = FR.P(px + r1 * irx * np.cos(a), py + r1 * iry * np.sin(a))
         sh.stroke([p0, p1], pen='maru', pressure=0.3, mode='white', taper=(0.2, 0.4))
     face.ink_shape(sh, full(PUPIL[k] & m), sigma=1.0)
-    prep.ink_outline(sh, full(m), pen='g_pen', pressure=(0.85, 1.0), sigma=1.0, min_len=6, seed=3)
+    # the rim: one true circle, inked only where the lash band doesn't cover it (no bends from a traced mask)
+    th = np.linspace(0, 2 * np.pi, 240, endpoint=False)
+    ring = np.column_stack([ix + 0.96 * irx * np.cos(th), iy + 0.96 * iry * np.sin(th)])
+    vis = full(~nd.binary_dilation(LASH, iterations=2))
+    pts = FR.pts(ring)
+    ok = np.array([vis[int(round(y)), int(round(x))] for x, y in pts])
+    k0 = int(np.argmin(ok)) if not ok.all() else 0
+    pts = pts[k0:] + pts[:k0]; ok = np.roll(ok, -k0)
+    run = []
+    for p, o in zip(pts + ([pts[0]] if ok.all() else []), list(ok) + ([True] if ok.all() else [])):
+        if o:
+            run.append(p)
+        elif len(run) > 3:
+            sh.stroke(run, pen='g_pen', pressure=1.0, taper=(0.6, 0.6)); run = []
+        else:
+            run = []
+    if len(run) > 3:
+        sh.stroke(run, pen='g_pen', pressure=1.0, taper=(0.6, 0.6))
     lx, ly, lr = zones.LIGHT[k]
     sh.fill(full(ellipse((lx, ly), lr * 1.15, lr * 1.05)), mode='white')
     for dx, dy, rr in ((0.45, 0.42, 0.11), (-0.40, 0.30, 0.07)):                       # two small lights
