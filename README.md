@@ -73,6 +73,10 @@ All in `manga/examples/`, each with its own README:
 Every pull request merged into `main` gets a GitHub release (patch bump by default; label a PR `release:minor`,
 `release:major` or `release:skip` to change that). See [Releases](https://github.com/mikemil828/aibrushmanga/releases).
 
+- **Review and rules tooling.** `python -m manga.review` (one command per review round, numbered folders),
+  `checks.outline_check` and `checks.moire_check`, `manga.strokes` (stroke count against a hand), `manga.manner`
+  (`tools.manner`: measure a sample's line width, stroke length, direction and grey levels), `manga.flat` (a few flat
+  tone values), `manga.gallery` (seven-fragment regression gallery), `build --cached` and `quick --paste`.
 - **Cherry-blossom girl (#15).** A tall panel drawn from the first reference in the published-manga
   look (`examples/cherry_blossom/`): hand-drawn manga eyes, freckles, straw weave, black hair with scraped shine.
   New helpers from it: `face.round_iris`, `manga.blossom`, `texture.weave_rings`, `prep.colour_original` and
