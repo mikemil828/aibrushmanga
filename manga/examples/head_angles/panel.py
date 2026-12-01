@@ -42,6 +42,17 @@ Lf = nd.gaussian_filter(L, 0.7)
 Lb = nd.gaussian_filter(L, 3.0)
 KIND = os.environ.get('KIND', 'dot')                 # the stipple of the reference: 'dot' read better than 'noise'
 HAIR_TONES = (0.88, 0.74, 0.6, 0.46)
+# Michael's colour version of the same sheet (same drawing, 1920x1080, resized onto the B&W one): its flat colours
+# separate hair, skin, skin shadow and cloth shadow cleanly, where the B&W stipple only gives a blurred grey
+COLOUR_REF = os.path.join(HERE, '..', '..', 'references', 'head-angles-colour.png')
+USE_COLOUR = os.environ.get('COLOUR', '1') == '1' and os.path.exists(COLOUR_REF)
+if USE_COLOUR:
+    _c = np.asarray(Image.open(COLOUR_REF).convert('RGB').resize((RW, RH), Image.LANCZOS), np.float32) / 255
+    _mx, _mn = _c.max(2), _c.min(2)
+    CV = nd.gaussian_filter(_mx, 1.0)                                   # value
+    CS = nd.gaussian_filter((_mx - _mn) / (_mx + 1e-6), 1.5)            # saturation
+    _r, _g, _b = _c[..., 0], _c[..., 1], _c[..., 2]
+    BLUE = nd.gaussian_filter(_b - _r, 1.5)                             # cloth shade is bluish, skin is warm
 HATCH = os.environ.get('HATCH', 'tone')              # 'tone': ruled line tone (closest to the reference's fine hatch); 'pen': loose hand hatching
 HATCH_ANGLE = float(os.environ.get('HATCH_ANGLE', '-55'))
 
@@ -111,6 +122,8 @@ def zones():
     keep |= touch & np.r_[False, area >= 60]
     hair_m &= ~nd.binary_dilation(keep[lab], iterations=1)
     hair_m = nd.binary_opening(hair_m, iterations=2)
+    if USE_COLOUR:
+        hair_m = colour_hair()
     # line art: thin marks darker than what is round them (so faint lines count too: nose, mouth, folds),
     # outside the hair's inside; stipple specks (tiny components) are not lines
     local = nd.uniform_filter(L, 9)
@@ -153,15 +166,62 @@ def zones():
     lab, n = nd.label(small)
     area = nd.sum(small, lab, np.arange(1, n + 1))
     keep = np.zeros(n + 1, bool); keep[1:] = (area >= 20) & (area < 3000)
-    return hair_m, lines, grey, keep[lab]
+    small = keep[lab]
+    if USE_COLOUR:
+        grey, levels = colour_shadows(hair_m, lines, ys, xs)
+        return hair_m, lines, grey, small & ~grey, levels
+    return hair_m, lines, grey, small, None
+
+
+def colour_hair():
+    """The hair from the colour sheet: its flat dark colour gives the exact silhouette, fringe slits and lock
+    ends, with no stipple to blur it; holes are filled except where the sheet is light (skin, background)."""
+    dark = nd.binary_closing(CV < 0.42, iterations=2)
+    lab, n = nd.label(dark)
+    area = nd.sum(dark, lab, np.arange(1, n + 1))
+    keep = np.zeros(n + 1, bool); keep[1:] = area > 6000
+    h = nd.binary_fill_holes(keep[lab]) & ~nd.binary_opening(CV > 0.75, iterations=2)
+    h &= ~eye_mask(1.08, top=0.7)
+    return nd.binary_opening(h, iterations=1)
+
+
+def colour_shadows(hair_m, lines, ys, xs):
+    """Skin and cloth shadows read from the colour sheet: skin shadow is the deep warm skin (saturated, darker),
+    cloth shadow the blue in the white shirt. Each is one flat shape with a clean edge; the level is one step,
+    a little darker for the deep skin shadow (under the chin, the neck looking up)."""
+    skin_sh = (CS > 0.33) & (CV < 0.9) & (BLUE < -0.1) & (CV > 0.45)
+    cloth_sh = (BLUE > 0.035) & (CS > 0.05) & (CV > 0.6)
+    out = []
+    for m in (skin_sh, cloth_sh):
+        m = m & ~nd.binary_dilation(hair_m, iterations=2) & ~lines
+        m = nd.binary_opening(m, iterations=2)
+        m = nd.gaussian_filter(m.astype(np.float32), 2.0) > 0.5
+        lab, n = nd.label(m)
+        area = nd.sum(m, lab, np.arange(1, n + 1))
+        keep = np.zeros(n + 1, bool); keep[1:] = area >= 120
+        m = keep[lab] & ~lines
+        yy, xx = np.mgrid[:RH, :RW]
+        for v in ys:
+            m &= np.abs(yy - v) > 8
+        for v in xs:
+            m &= np.abs(xx - v) > 8
+        out.append(m)
+    skin_sh, cloth_sh = out
+    cloth_sh &= ~skin_sh
+    deep = skin_sh & (CV < 0.78)
+    levels = np.where(deep, 0.34, np.where(skin_sh, 0.24, 0.14)).astype(np.float32)
+    return skin_sh | cloth_sh, levels
 
 
 def draw(sh):
     t0 = time.time()
-    hair_m, lines, big, small = zones()
+    hair_m, lines, big, small, clv = zones()
     # shadows on skin and cloth: one stipple step each, by value
     Lg = nd.gaussian_filter(L, 2.5)
     lv = np.select([Lg < 0.55, Lg < 0.78], [0.5, 0.26], 0.14).astype(np.float32)
+    small_lv = lv
+    if clv is not None:
+        lv = clv
     # the reference hatches its skin and cloth shadows by hand: fine pen strokes on a slant, which end on their
     # own at the shadow's edge (a ruled line tone would be cut there); the small grey places inside the eyes and
     # the ear stay tone
@@ -171,7 +231,7 @@ def draw(sh):
               stroke_mm=(6.0, 14.0), min_mm=0.6, jitter=0.05, angle_jitter=1.0, bow=0.05, seed=21)
     else:
         FR.lay(sh, big, lv, kind='line', angle=60.0)
-    FR.lay(sh, small, lv, kind='line', angle=60.0)
+    FR.lay(sh, small, small_lv, kind='line', angle=60.0)
     # the hair
     r = hair.draw(sh, L, hair_m, FR, np.random.default_rng(5), kind=KIND, tones=HAIR_TONES,
                   strand_spacing=13.0, strand_pressure=0.16)
