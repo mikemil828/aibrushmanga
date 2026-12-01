@@ -72,6 +72,9 @@ Every pull request merged into `main` gets a GitHub release (patch bump by defau
 
 - **Cherry-blossom girl (#15).** A tall panel drawn from the first reference in the published-manga
   look (`examples/cherry_blossom/`): hand-drawn manga eyes, freckles, straw weave, black hair with scraped shine.
+- **2026-11-30, pen/tone print test (#13).** `python -m manga.printtest make` draws a Letter 600 dpi calibration
+  page (line widths, pens, tone steps, gradients, hatching, black/white, moiré, gratings, lettering); `analyze`
+  measures a scan of the printed page against the file.
 - **Lettering fonts (#14).** Ten lettering roles (`face=` in `effects.caption`: dialogue, caption, shout, sfx,
   sfx_outline, sfx_heavy, japanese, japanese_serif, note, note_light) backed by OFL fonts; Japanese text falls back
   to a kana-capable face automatically.
