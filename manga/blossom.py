@@ -1,7 +1,14 @@
 """Small cherry blossoms drawn, not traced: each one a five-petal flower with notched petal tips, thin maru
 outline, short lines between the petals, a few stamens with dot tips and a light stipple at the heart, as in
-Michael's sakura sheet. Placed where the reference has a flower (a small dark heart ringed by white petals) and
-no traced outline already draws it."""
+Michael's sakura sheet (first used on the cherry-blossom panel).
+
+    flowers = blossom.find(lightness, zone, traced_lines)     # where the reference has a small flower (ref px)
+    blossom.draw(sh, flowers, fr, heart_tone=lambda m: tone(sh, m, level=0.12, lpi=60),
+                 far=lambda x, y: y < 300)                    # far ones: a thin outline only
+
+Flowers sit where the reference has a small dark heart ringed by white petals and no traced outline already
+draws one. They are drawn front (lowest on the page) to back, each inking only where no flower in front of it
+lies, so a cluster reads as overlapping petals and not as a tangle of rings."""
 import numpy as np
 from scipy import ndimage as nd
 
@@ -57,12 +64,15 @@ def _runs(pts, ok, min_n=3):
     return runs
 
 
-def draw(sh, flowers, P, S, ref_shape, page_shape, heart_tone=None, far=None):
-    """P: ref -> page point function; S: scale. Flowers are drawn front (lowest on the page) to back, and a flower
-    only inks where no flower in front of it lies, so overlapping petals read as one cluster."""
+def draw(sh, flowers, fr, heart_tone=None, far=None, reserve=True):
+    """Draw the flowers (from find) through the Frame fr. heart_tone(mask): lays the light tone at each heart;
+    far(x, y) -> True for flowers that should fall back (thin outline only). The paper they cover is filled white
+    first, so they sit in front of the tone. With reserve, their area is reserved on the sheet (Sheet.reserve).
+    Returns the page mask of the flowers drawn."""
     from PIL import Image, ImageDraw
-    RH, RW = ref_shape
-    H, W = page_shape
+    P, S = fr.P, fr.s
+    RH, RW = fr.RH, fr.RW
+    H, W = fr.H, fr.W
     rng = np.random.default_rng(9)
     cover = Image.new('L', (RW * 2, RH * 2), 0)              # front flowers so far, at 2x reference scale
     cov = np.zeros((RH * 2, RW * 2), bool)
@@ -116,4 +126,6 @@ def draw(sh, flowers, P, S, ref_shape, page_shape, heart_tone=None, far=None):
     for pts, pen, pr in strokes:
         sh.stroke(pts, pen=pen, pressure=pr, taper=(0.15, 0.3))
     sh.fill(np.asarray(dots, bool))
+    if reserve and hasattr(sh, 'reserve'):
+        sh.reserve(pm)
     return pm

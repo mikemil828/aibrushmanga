@@ -36,10 +36,9 @@ sys.path.insert(0, HERE)
 import numpy as np
 from PIL import Image
 from scipy import ndimage as nd
-from manga import Sheet, Frame, tone, trace, effects, face, geom, prep
+from manga import Sheet, Frame, tone, trace, effects, face, geom, prep, blossom, texture
 from geo import *
 import prep as zones
-import blossoms
 
 FR = Frame((W, H), (RW, RH), (M, M), S, lpi=LPI)
 PANEL = [(M, M), (M + PW, M), (M + PW, M + PH), (M, M + PH)]
@@ -47,6 +46,7 @@ P = dict(np.load('parts.npz'))
 Rd, Rl, Lp = (P[k].astype(np.float32) for k in ('Rd', 'Rl', 'Lp'))
 Lr, V, Vplain = P['Lr'], P['V'], P['Vplain']
 BLACK, PAPER = 0.08, 0.85      # Michael (round 3): the lightly dotted areas go to paper; tone ramps from 0 there
+SHINE_LEVEL = 0.55             # the skirt's shine streaks (Michael, round 6: darker, then darker still)
 YY, XX = np.mgrid[:PH, :PW]
 
 
@@ -102,19 +102,18 @@ EYEBOX = np.zeros((PH, PW), bool)
 for x0, y0, x1, y1 in zones.EYEZ.values():
     EYEBOX[int(y0 * S):int(y1 * S), int(x0 * S):int(x1 * S)] = True
 BLOUSE = np.zeros((PH, PW), bool); BLOUSE[int(640 * S):int(1180 * S), int(330 * S):int(1060 * S)] = True
-_c = np.asarray(Image.open('ref-colour.png').convert('RGB').resize((RW, RH), Image.BICUBIC), np.float32) / 255
+_c, _ = prep.colour_original('ref-colour.png', Lr)          # the colour original, lined up with ref.png
 _blue = nd.binary_opening((_c[..., 2] > _c[..., 0] + 0.12) & (_c.mean(2) > 0.3), iterations=2)
 _blue[:int(600), :] = False
 BLUE = pm(nd.binary_closing(_blue, iterations=3)) & BLOUSE
 CB = pv(nd.gaussian_filter(_c.mean(2), 2.0))
 CS = pv(nd.gaussian_filter(_c.mean(2), 1.5))
-CB_FLAT = float(np.median(CB[BLUE])) - 0.015
 FACE_EYE = nd.binary_dilation(FACE, iterations=int(2 * S))        # the eye box only where it lies on the face
 EYEBOX &= FACE_EYE
 
 # ---- the reference's ink lines (dark ridges), without screen specks
 LINES = big((Rd > 0.09) & (nd.gaussian_filter(Lp, 1.2) < 0.62), 60)
-LINES &= ~nd.binary_dilation(IRIS_ALL, iterations=int(5 * S)) & ~BLUSH   # the irises draw their own round rim & ~(DOTZ & ~EYEBOX)
+LINES &= ~BLUSH                  # (the irises reserve their area in draw(), so no traced line bends their rim)
 # inside the hair the screen is dark too: only long strand lines count there
 LINES = (LINES & ~HAIRZ) | (long_((Rd > 0.10) & HAIRZ, 38) & HAIRZ)     # round 5: more of the fine strands
 # white strands in the hair
@@ -166,84 +165,23 @@ BLUSH_L = big((Rd > 0.06) & BLUSH & (Ls < 0.75), 25)
 
 
 _lines_r = np.asarray(Image.fromarray(LINES.astype(np.uint8) * 255).resize((RW, RH), Image.BILINEAR)) > 60
-FLOWERS = blossoms.find(Lr, P['blossomz'], _lines_r)
+FLOWERS = blossom.find(Lr, P['blossomz'], _lines_r)
 
 
 def weave(sh):
-    """The straw brim woven as on Michael's hat sheet: rings round the crown made of short dashes, each ring's
-    dashes staggered against the last like plaited straw, so the brim reads as weave and not as scribble. Dash
-    weight follows the value (heavier in the brim's shade); only on the brim, not over its traced lines."""
-    cx, cy, rx, ry = zones.HAT_C
+    """The straw brim woven as on Michael's hat sheet (texture.weave_rings): staggered dash rings round the
+    crown, heavier in the brim's shade; only on the brim, not over its traced lines or the blossoms in front."""
     vis = BRIM & ~FRONT & (VP < 0.95) & ~nd.binary_dilation(LINES, iterations=3)
-    rng = np.random.default_rng(11)
-    for ring, t in enumerate(np.arange(0.36, 1.0, 3.6 / ry)):
-        circ = 2 * np.pi * t * (rx + ry) / 2                     # ref px round this ring
-        n = int(circ / 1.2)
-        th = np.linspace(-np.pi, np.pi, n, endpoint=False)
-        x = (cx + t * rx * np.cos(th)) * S
-        y = (cy + t * ry * np.sin(th)) * S
-        xi, yi = np.clip(x.astype(int), 0, PW - 1), np.clip(y.astype(int), 0, PH - 1)
-        ok = vis[yi, xi]
-        dash, gap = 7, 2                                         # samples: about 8 and 2.5 ref px
-        phase = (ring % 2) * (dash + gap) // 2 + int(rng.integers(0, 2))
-        for i0 in range(-phase, n, dash + gap):
-            i1 = i0 + dash + int(rng.integers(-1, 2))
-            idx = [i for i in range(max(i0, 0), min(i1, n))]
-            if len(idx) < 4 or not ok[idx].all():
-                continue
-            v = VP[yi[idx[len(idx) // 2]], xi[idx[len(idx) // 2]]]
-            pr = float(np.clip(0.3 + (0.9 - v) * 2.0, 0.25, 0.85))
-            sh.stroke([(x[q] + M, y[q] + M) for q in idx[::2] + [idx[-1]]], pen='maru', pressure=pr,
-                      taper=(0.12, 0.12))
+    texture.weave_rings(sh, FR, zones.HAT_C, full(vis), value=full(VP))
 
 
 def eye(sh, k):
-    """One iris drawn the way Michael's eye sheet does it (round 4): a heavy rim, a dark outer band under a
-    lighter inner ring, the darkest tone under the lid, a light crescent low in the iris with thin scraped
-    streaks fanning down from the pupil, a tall oval pupil, one big catch-light and two small ones. A finer
-    screen (85 lpi) than the page's, so the eye is the sharpest thing on it."""
-    ix, iy, irx, iry = zones.IRIS[k]
-    px, py, prx, pry = zones.PUPIL[k]
-    m = IRIS_VIS[k]
-    yy, xx = YY / S, XX / S                                   # reference px
-    u, v = (xx - ix) / irx, (yy - iy) / iry
-    r = np.sqrt(u * u + v * v)
-    lv = np.where(r > 0.72, 0.72, 0.46)                        # dark outer band, lighter ring inside
-    lv = np.where(v < -0.25, np.maximum(lv, 0.78 - 0.5 * (v + 0.25)), lv)      # darkest under the lid
-    cres = np.clip(1 - np.hypot((xx - px) / (0.62 * irx), (yy - (py + 0.55 * iry)) / (0.38 * iry)), 0, 1)
-    lv = lv * (1 - 0.85 * np.clip(cres * 2.2, 0, 1))           # the light crescent low in the iris
-    lv = nd.gaussian_filter(lv.astype(np.float32), 1.2)
-    sh.fill(full(m), mode='white')
-    tone(sh, full(m), level=full(np.where(m, lv, 0).astype(np.float32)), lpi=85)
-    rng = np.random.default_rng(13 if k == 'left' else 17)
-    for a in np.linspace(0.18 * np.pi, 0.82 * np.pi, 9) + rng.normal(0, 0.05, 9):      # streaks, scraped white
-        r0, r1 = 0.42, rng.uniform(0.66, 0.8)
-        p0 = FR.P(px + r0 * irx * np.cos(a), py + r0 * iry * np.sin(a))
-        p1 = FR.P(px + r1 * irx * np.cos(a), py + r1 * iry * np.sin(a))
-        sh.stroke([p0, p1], pen='maru', pressure=0.3, mode='white', taper=(0.2, 0.4))
-    face.ink_shape(sh, full(PUPIL[k] & m), sigma=1.0)
-    # the rim: one true circle, inked only where the lash band doesn't cover it (no bends from a traced mask)
-    th = np.linspace(0, 2 * np.pi, 240, endpoint=False)
-    ring = np.column_stack([ix + 0.96 * irx * np.cos(th), iy + 0.96 * iry * np.sin(th)])
-    vis = full(~nd.binary_dilation(LASH, iterations=2))
-    pts = FR.pts(ring)
-    ok = np.array([vis[int(round(y)), int(round(x))] for x, y in pts])
-    k0 = int(np.argmin(ok)) if not ok.all() else 0
-    pts = pts[k0:] + pts[:k0]; ok = np.roll(ok, -k0)
-    run = []
-    for p, o in zip(pts + ([pts[0]] if ok.all() else []), list(ok) + ([True] if ok.all() else [])):
-        if o:
-            run.append(p)
-        elif len(run) > 3:
-            sh.stroke(run, pen='g_pen', pressure=1.0, taper=(0.6, 0.6)); run = []
-        else:
-            run = []
-    if len(run) > 3:
-        sh.stroke(run, pen='g_pen', pressure=1.0, taper=(0.6, 0.6))
-    lx, ly, lr = zones.LIGHT[k]
-    sh.fill(full(ellipse((lx, ly), lr * 1.15, lr * 1.05)), mode='white')
-    for dx, dy, rr in ((0.45, 0.42, 0.11), (-0.40, 0.30, 0.07)):                       # two small lights
-        sh.fill(full(ellipse((ix + dx * irx, iy + dy * iry), rr * irx, rr * irx) & m), mode='white')
+    """One iris drawn the way Michael's eye sheet does it (face.round_iris, round 4): rim, dark outer band, the
+    darkest tone under the lid, light crescent with scraped streaks, tall pupil, three catch-lights, 85 lpi.
+    The rim is inked only where the lash band doesn't cover it."""
+    face.round_iris(sh, FR, zones.IRIS[k], zones.PUPIL[k], zones.LIGHT[k],
+                    cover=full(nd.binary_dilation(LASH, iterations=2)), mask=full(IRIS_VIS[k]),
+                    seed=13 if k == 'left' else 17)
 
 
 def draw(sh):
@@ -263,8 +201,7 @@ def draw(sh):
         # its fold shading (value 0.75-0.86) becomes a light-to-mid tone and only its flat lit cloth is paper
         # The colour original (ref-colour.png, same framing) has the folds as clean smooth shading, so they are
         # read from it: the blue cloth's flat value stays paper, the folds darker than it become tone
-        lv = np.where(BLUE, np.clip((CB_FLAT - CB) / 0.16, 0, 1) * 0.55, lv)
-        lv = np.where(BLUE & (lv < 0.04), 0, lv)
+        lv = np.where(BLUE, prep.fold_tone(CB, BLUE, depth=0.16, peak=0.55), lv)
         # the sheer skirt (round 6): its value from the colour original, smooth where the screened one is choppy
         lv = np.where(SKIRT & ~BL, 0.15 + 0.72 * np.clip((0.30 - CS) / 0.30, 0, 1), lv)
         lv = np.where(SKIRT & (nd.gaussian_filter(VP, 3) > 0.8), 0, lv)                     # the fallen petals on it stay paper
@@ -281,14 +218,16 @@ def draw(sh):
             gl = nd.gaussian_filter(GLINT.astype(np.float32), 0.8) > 0.35
             sh.fill(full(gl), mode='white')
             # the skirt's shine streaks a little darker (Michael, round 6): a light tone back over them
-            tone(sh, full(gl & SKIRT), level=0.55, lpi=LPI)
-        # 4. ink lines with the reference's widths
+            tone(sh, full(gl & SKIRT), level=SHINE_LEVEL, lpi=LPI)
+        # 4. ink lines with the reference's widths; the irises are drawn whole later, so reserve them now
+        for k in zones.IRIS:
+            face.reserve_iris(sh, FR, zones.IRIS[k], pad_ref=5)
         trace.ink_line_art(sh, full(LINES & ~BL & ~SKIRT), pens=('maru', 'g_pen'), split_mm=0.22, weight=1.0, even=0.4)
         trace.ink_line_art(sh, full(LINES & ~BL & SKIRT), pens=('maru', 'g_pen'), split_mm=0.22, weight=1.0,
                            even=0.85, tol=1.2)
         # 4b. the small blossoms the traced lines miss, drawn one by one
         with sh.part('background'):
-            blossoms.draw(sh, FLOWERS, FR.P, S, (RH, RW), (H, W), far=lambda x, y: x > 1010 and y > 330,
+            blossom.draw(sh, FLOWERS, FR, far=lambda x, y: x > 1010 and y > 330,
                           heart_tone=lambda m: tone(sh, m, level=0.12, lpi=LPI))
         # 4c. the path's outline where Michael marked it: one saji line each side, stopping at the figure
         with sh.part('background'):

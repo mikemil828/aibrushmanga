@@ -164,3 +164,51 @@ def ink_contour(sheet, field, level=0.5, min_len=12, keep=None, min_run=4, tol=0
                     sheet.stroke(seg, pen=pn, pressure=pr, seed=seed + n)
                     n += 1
     return n
+
+
+# ---------------------------------------------------------------- colour originals of screened references
+def align_offset(a, b, reach=16):
+    """The (dx, dy) shift that best lines b up with a (two same-sized grey arrays), searched within +-reach px,
+    and the correlation there. A ComfyUI-screened reference and the colour image it was made from usually line up
+    at (0, 0) with a correlation near 0.9 or more (cherry blossom: 0.94)."""
+    a = np.asarray(a, np.float32); b = np.asarray(b, np.float32)
+    a = nd.gaussian_filter(a, 2.0); b = nd.gaussian_filter(b, 2.0)
+    a = (a - a.mean()) / (a.std() + 1e-6); b = (b - b.mean()) / (b.std() + 1e-6)
+    F = np.fft.rfft2(a) * np.conj(np.fft.rfft2(b))
+    c = np.fft.irfft2(F, s=a.shape) / a.size
+    c = np.roll(np.roll(c, reach, 0), reach, 1)[:2 * reach + 1, :2 * reach + 1]
+    dy, dx = np.unravel_index(int(np.argmax(c)), c.shape)
+    return int(dx - reach), int(dy - reach), float(c.max())
+
+
+def colour_original(path, ref, reach=16, warn=0.8):
+    """Load the colour image a screened reference was made from, sized and shifted to line up with the reference
+    (ref: the reference's grey lightness array, or its path). Returns (rgb float array, info) where info has dx,
+    dy and corr. The screen breaks smooth shading into dots that read as blotches once blurred; the colour image
+    has the same shapes as clean shading, so take fold and shade shapes from it (cherry blossom, round 6).
+
+    Ask for it alongside every screened reference."""
+    if isinstance(ref, str):
+        ref = np.asarray(Image.open(ref).convert('L'), np.float32) / 255.0
+    H, W = ref.shape
+    rgb = np.asarray(Image.open(path).convert('RGB').resize((W, H), Image.BICUBIC), np.float32) / 255.0
+    dx, dy, corr = align_offset(ref, rgb.mean(2), reach)
+    if dx or dy:
+        rgb = nd.shift(rgb, (dy, dx, 0), order=1, mode='nearest')
+    if corr < warn:
+        import warnings
+        warnings.warn(f'colour original lines up poorly with the reference (correlation {corr:.2f}); '
+                      'is it the same image and framing?')
+    return rgb, {'dx': dx, 'dy': dy, 'corr': corr}
+
+
+def fold_tone(lum, mask, flat=None, depth=0.16, peak=0.55, floor=0.04, below=0.015):
+    """Tone level for cloth folds from smooth lightness (a colour original's): the cloth's flat lit value stays
+    paper, places darker than it become tone in proportion, up to `peak` at `depth` darker. flat defaults to the
+    median lightness in the mask less `below`. Levels under `floor` go to paper, so the lit cloth has no stray
+    dots. Returns a level array (0 outside the mask)."""
+    lum = np.asarray(lum, np.float32); m = np.asarray(mask, bool)
+    if flat is None:
+        flat = float(np.median(lum[m])) - below
+    lv = np.clip((flat - lum) / depth, 0, 1) * peak
+    return np.where(m & (lv >= floor), lv, 0).astype(np.float32)

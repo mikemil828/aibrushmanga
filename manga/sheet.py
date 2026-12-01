@@ -49,6 +49,7 @@ class Sheet:
         self.stats = {'strokes': 0, 'tones': 0, 'fills': 0}
         self._hum = None
         self._parts = []
+        self._reserved = None                   # reserve(): areas hand-drawn parts own; tracing leaves them alone
         self._part_map = None
         self._maps = 0
         if journal:
@@ -180,6 +181,24 @@ class Sheet:
             self._hum.set_map(*self._part_map)
         self._log(_hz.header(cfg, seed, who))
         return self._hum
+
+    def reserve(self, mask, pad_px=0):
+        """Mark an area (bool mask or polygon, base px) as owned by a hand-drawn part: an iris drawn whole, a
+        blossom, a weave. Tracing done afterwards (trace.ink_line_art) leaves it alone, so a traced line never
+        lands on top of a drawn one (the bent iris rims of the cherry blossom panel). pad_px grows the area.
+        Nothing is drawn or journaled; returns the reserved area so far."""
+        m = _poly_mask(mask, self.W0, self.H0) > 0.5 if isinstance(mask, (list, tuple)) else np.asarray(mask, bool)
+        if m.shape != (self.H0, self.W0):
+            raise ValueError(f'reserve: mask must be page-sized {(self.H0, self.W0)}, got {m.shape}')
+        if pad_px > 0:
+            from scipy import ndimage as nd
+            m = nd.binary_dilation(m, iterations=int(pad_px))
+        self._reserved = m.copy() if self._reserved is None else (self._reserved | m)
+        return self._reserved
+
+    def reserved(self):
+        """The area reserved by hand-drawn parts so far (base px bool), or None."""
+        return self._reserved
 
     @contextmanager
     def part(self, name):
