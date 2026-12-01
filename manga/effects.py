@@ -164,12 +164,33 @@ def _border(sheet, poly, width_mm):
 
 
 FONTS = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'fonts')
-# lettering faces bundled with the engine (SIL Open Font License, see fonts/OFL-ComicNeue.txt):
-# 'dialogue' for balloons, 'caption' for narration boxes, as English manga lettering does
-FACES = {'dialogue': 'ComicNeue-Bold.ttf', 'caption': 'ComicNeue-BoldItalic.ttf'}
+# lettering faces bundled with the engine, all SIL Open Font License (licences in fonts/OFL-*.txt).
+# A face is a role, as in published lettering: pass the role name as `face`, or a path to your own .ttf.
+FACES = {
+    'dialogue': 'ComicNeue-Bold.ttf',           # balloons (default)
+    'caption': 'ComicNeue-BoldItalic.ttf',      # narration boxes
+    'shout': 'ShantellSans-SemiBold.ttf',    # hand-lettered, slightly bouncy dialogue
+    'sfx': 'Bangers-Regular.ttf',               # bold slanted Latin sound effects
+    'sfx_outline': 'RampartOne-Regular.ttf',    # outlined Latin + Japanese sound effects
+    'sfx_heavy': 'DelaGothicOne-Regular.ttf',   # heavy Japanese display type, for big SFX
+    'japanese': 'NotoSansJP-Bold.ttf',          # Japanese dialogue, gothic
+    'japanese_serif': 'NotoSerifJP-Bold.ttf',   # Japanese dialogue, mincho (the traditional manga setting)
+    'note': 'Kalam-Bold.ttf',                   # handwritten asides
+    'note_light': 'PatrickHand-Regular.ttf',    # lighter handwriting
+}
+# faces that carry kana/kanji (Noto faces are subset to JIS X 0208)
+_JP_FACES = {'sfx_outline', 'sfx_heavy', 'japanese', 'japanese_serif'}
 
 
-def _font(size_px, bold=True, face=None):
+def _is_latin(text):
+    return all(ord(c) < 0x250 or c in '\u2018\u2019\u201c\u201d\u2026\u2013\u2014' for c in text)
+
+
+def _font(size_px, bold=True, face=None, text=None):
+    """Lettering font. With `text`, a face without kana/kanji falls back to the 'japanese' face when the text
+    needs them, so mixed lines never turn to empty boxes."""
+    if face and text and not _is_latin(text) and FACES.get(face, face) not in {FACES[f] for f in _JP_FACES}:
+        face = 'japanese'
     names = ['DejaVuSans-Bold.ttf', 'FreeSansBold.ttf'] if bold else ['DejaVuSans.ttf', 'FreeSans.ttf']
     if face:
         names = [os.path.join(FONTS, FACES.get(face, face))] + names
@@ -188,7 +209,7 @@ def caption(sheet, xy, text, size_mm=3.6, pad_mm=1.6, box=True, bold=True, face=
     """Narration box with lettering. xy = top-left (base px). Lettering is rendered as a raster and journaled."""
     k = sheet.k
     size = size_mm * sheet.ppm
-    f = _font(size, bold, face)
+    f = _font(size, bold, face, text)
     lines = text.split('\n')
     tmp = ImageDraw.Draw(Image.new('L', (1, 1)))
     ws = [tmp.textbbox((0, 0), ln, font=f) for ln in lines]
