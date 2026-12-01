@@ -113,9 +113,11 @@ if NOHAND:
     # reflections on the left into one shape.
     _main = rpoly(st.CROSSWALKS[0])
     _clean = np.zeros_like(stripes)
-    for _q in st.crosswalk_stripes(x0=737, pitch=34.0, n=13, w=21, top=831)[:13]:
+    _all = st.crosswalk_stripes(x0=737, pitch=34.0, n=13, w=21, top=831, side_bars={'L': (6, 0.7), 'R': (7, 0.68)})
+    for _q in _all:
         _clean |= rpoly(_q)
-    stripes = (stripes & ~_main) | (_clean & _main)
+    # the side crossings too: wide paper bars with thin dark gaps, as measured (left 6 bars, right 7)
+    stripes = _clean & cw
 # the neon's coloured reflections on the wet road run over the crossings (review: the stripes covered them):
 # saturated, bright, smeared downward like the streaks they are
 _sat = nd.gaussian_filter(ref.max(2) - ref.min(2), (10, 1.5))
@@ -244,7 +246,7 @@ def level_map():
         lv[rd] = qd[rd]
         near = near | rd
         # the asphalt between the main crossing's stripes is dark road, as in the reference
-        gapm = rpoly(st.CROSSWALKS[0]) & ~stripes
+        gapm = cw & ~stripes
         lv[gapm] = np.maximum(qd[gapm], 0.5)
         bn = smooth(nd.gaussian_filter(L, 2.0) < BLACK, 1.5) & near
         blk = (blk & ~near) | bn
@@ -870,13 +872,31 @@ def reflections(sh):
     n = 0
     y_axis = 800
     sq = 0.7                                     # a reflection seen from above is shorter than the car
-    Tm = [(x, y_axis + sq * (y_axis - y)) for x, y in st.TAXI]
-    m = FR.poly(Tm, smooth=4)
-    sh.fill(m, mode='white')
-    tone(sh, m, level=0.3, lpi=LPI, kind='line', angle=0)        # the copy breaks up into vertical streaks
-    wm = FR.poly([(x, y_axis + sq * (y_axis - y)) for x, y in st.TAXI_WINDOWS], smooth=0)
-    tone(sh, wm, level=0.55, lpi=LPI)
-    for k, (x, y, r) in enumerate(st.TAXI_LIGHTS):         # headlights: long light streaks down the road
+    if NOHAND:
+        # v2: the redrawn reference shows the car mirrored dark on the wet road, glass black, the wheels as dark
+        # rings and one headlight streak; short, because the road is seen from above
+        ya, sq2 = 799, 0.5
+        mir = lambda q: [(x, ya + sq2 * (ya - y)) for x, y in q]
+        m = FR.poly(mir(T2_OUT), smooth=3)
+        sh.fill(m, mode='white')
+        tone(sh, m, level=0.72, lpi=LPI)
+        sh.fill(FR.poly(mir(T2_GLASS), smooth=0))
+        for k, (x, y, r) in enumerate(T2_WHEELS):
+            yy = ya + sq2 * (ya - y)
+            sh.fill(FR.disc((x, yy), r * 0.8))
+            sh.fill(FR.disc((x, yy), r * 0.35), mode='white')
+        sh.stroke([P(954, ya + sq2 * 11), P(955, ya + 40)], pen='white', pressure=0.5, mode='white',
+                  taper=(0.3, 2.5), seed=41000)
+        Tm = None
+    else:
+        Tm = [(x, y_axis + sq * (y_axis - y)) for x, y in st.TAXI]
+    m = FR.poly(Tm, smooth=4) if Tm else None
+    if Tm:
+        sh.fill(m, mode='white')
+        tone(sh, m, level=0.3, lpi=LPI, kind='line', angle=0)        # the copy breaks up into vertical streaks
+        wm = FR.poly([(x, y_axis + sq * (y_axis - y)) for x, y in st.TAXI_WINDOWS], smooth=0)
+        tone(sh, wm, level=0.55, lpi=LPI)
+    for k, (x, y, r) in enumerate([] if NOHAND else st.TAXI_LIGHTS):         # headlights: long light streaks down the road
         yy = y_axis + sq * (y_axis - y)
         sh.stroke([P(x, yy), P(x + 1, yy + 34)], pen='white', pressure=0.5, mode='white', taper=(0.3, 2.5),
                   seed=41000 + k)

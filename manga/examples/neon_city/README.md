@@ -122,3 +122,10 @@ The main crossing's stripes are hand quads again, refitted to the redrawn refere
 arguments), with dark asphalt between them. Detection had merged the left stripes with the reflections.
 Still weak: the side crossings at the bottom are blobby, the stripes lack the reference's thin outline, the taxi's
 reflection is a hatched block, and the mid walls are flat.
+
+### v2 round 7 (2026-12-01)
+Side crossings: hand bars again (left 6 bars at 0.7 fill, right 7 at 0.68, measured on the redrawn reference) with
+dark asphalt gaps, instead of detection blobs; `crosswalk_stripes(side_bars=...)`. The taxi's reflection is the v2
+car mirrored at half height: dark tone, black glass, dark wheel rings, one headlight streak.
+Still weak: the mid walls and sky are lighter and flatter than the reference, mirrored walker shapes from v1 sit on
+the near road, the stripes have no thin outline, sign glyphs only outlined.

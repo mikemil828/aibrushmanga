@@ -62,7 +62,7 @@ FAR_STRIPES = [(958 + 12.5 * i, 6.5) for i in range(14)]
 FAR_BAND = (600, 616)
 
 
-def crosswalk_stripes(x0=737, pitch=31.8, n=14, w=19, top=827):
+def crosswalk_stripes(x0=737, pitch=31.8, n=14, w=19, top=827, side_bars=None):
     """Stripe quads (reference px). The main crossing's stripe edges run to the vanishing point; the two side
     crossings have stripes across them, tilted with their near edge."""
     vx, vy = 1062, 470
@@ -72,7 +72,8 @@ def crosswalk_stripes(x0=737, pitch=31.8, n=14, w=19, top=827):
         ya, yb = 905, top
         f = (ya - yb) / (ya - vy)
         out.append([(xa + (vx - xa) * f, yb), (xb + (vx - xb) * f, yb), (xb, ya), (xa, ya)])
-    for q, (n, fill) in ((SIDE_CROSS_L, SIDE_BARS['L']), (SIDE_CROSS_R, SIDE_BARS['R'])):
+    sb = side_bars or SIDE_BARS
+    for q, (n, fill) in ((SIDE_CROSS_L, sb['L']), (SIDE_CROSS_R, sb['R'])):
         tl, tr, br, bl = (np.array(p, float) for p in q)
         for i in range(n):                                 # bars stacked down the parallelogram
             t0, t1 = i / n, (i + fill) / n
