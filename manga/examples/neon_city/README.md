@@ -108,3 +108,9 @@ The crossing's stripes are the redrawn reference's own bright shapes inside the 
 no longer hand stripes; the road below the far crossing takes its tone from the reference (dark asphalt, reflections
 as paper). Still weak: the two side crossings at the bottom break into blobs (their quads are v1's and the
 reference's stripes there are fainter), poles and signals are v1 hand data and heavier, the mid walls are flat.
+
+### v2 round 5 (2026-12-01)
+Poles and signal arms drawn 25% slimmer with `LSRC=manga`. Tried replacing the hand poles, lamps, signals and wires
+with the extracted lines alone: the poles vanished and the lamp arms became filled blobs, so the hand data stays.
+Still weak: the hand poles and signal heads sit a little off the redrawn picture's (they were read from the coloured
+one), the near crossing's stripes are broken by the vertical reflection streaks, the side crossings are blobby.

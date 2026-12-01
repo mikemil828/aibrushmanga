@@ -407,7 +407,7 @@ def neon(sh, variant=None):
 # ------------------------------------------------------------------ drawn street furniture
 def bar(w):
     """A ruler-straight pen of a fixed width given in reference px."""
-    mm = w * S / PPM
+    mm = w * S / PPM * (0.75 if NOHAND else 1.0)      # v2: the redrawn poles are slimmer
     return PENS['fineliner'].with_(name='bar', min_mm=mm, max_mm=mm, wobble_mm=0.004)
 
 
