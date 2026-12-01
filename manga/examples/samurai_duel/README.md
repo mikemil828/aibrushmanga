@@ -33,3 +33,11 @@ The decisions are at the top of `panel.py`. In short:
 - The moon is a paper disc with one thin rim, inked only where sky surrounds it (not across the blade).
 - The spark: the reference's own burst plus thin radial flash lines (`effects.flash`).
 - The cherry tree's small flowers are drawn with `manga.blossom` at half the girl panel's size.
+
+Round 3 (weak spots, no new references):
+- The blades are fitted, not traced (`blades.py`). Their two edges are measured from the dark ridges in a corridor round a centre line read off by hand, fitted as smooth cubic offsets, and inked as one long stroke each: a thin back and a heavier cutting edge. The strokes stop inside the spark.
+- The speed arcs are drawn as a white streak with a thin line on each side. Traced, each came out doubled.
+- The lantern's lit window is paper with its frame and lattice ruled.
+- The white robe's paper point is now 0.86, chosen from three variants side by side. The colour original's folds only add tone 0.18 darker than the lit cloth. The paper share now matches the reference.
+- Pagodas: black only where the reference is near-black unblurred, with their tile rows kept as short white lines. Black specks smaller than 120 px are dropped (the stone lantern and ground had junk).
+- The cherry crown's shaded clusters are outlined as rows of small arcs (`nature.scallops`). No flowers are drawn on the robe.
