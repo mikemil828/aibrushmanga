@@ -152,12 +152,12 @@ strength, lines can come off the edge of their tone, and outlines traced in many
 
 | Module | What it does |
 |-|-|
-| `Sheet` | One ink-coverage buffer on paper. `stroke`, `fill` (solid black), `apply` (a precomputed layer), `clip` (panels, nestable), `png`. `mode='white'` turns any of these into white-out. `only(box)` makes the sheet work inside one box alone, for quick tries. |
+| `Sheet` | One ink-coverage buffer on paper. `stroke`, `fill` (solid black), `apply` (a precomputed layer), `clip` (panels, nestable), `png`. `mode='white'` turns any of these into white-out. `only(box)` makes the sheet work inside one box alone, for quick tries. `reserve(mask)` marks an area a hand-drawn part owns, and `trace.ink_line_art` leaves it alone afterwards. |
 | `pens` | `g_pen` (thin at rest, flares under pressure), `saji`, `maru` (hairline), `brush` (rough edge, runs dry at the tail), `fineliner`, `marker`, `white`. Widths are in mm, and the entry and exit taper is automatic. Make your own with `Pen(...)` or `PENS['g_pen'].with_(max_mm=1.2)`. |
 | `hatch` | Hatching and cross-hatching driven by a darkness map. Layers add directions only where the tone gets darker. Lines are hand-length pen strokes with small gaps and overlaps. `field=` bends them along a direction map. |
 | `tone` | Screentone: `kind='dot'`, `'line'` or `'noise'` (sand). `level` is a number, an array, or a gradient tuple. The grid is fixed to the sheet, so pieces cut from the same tone line up. `lpi` is physical: 50–65 for print, 27–42 for screen-size drafts. `mode='white'` scratches tone away. |
 | `effects` | `focus_lines`, `speed_lines`, `flash`, `layout` (panel grid with manga gutters and slanted edges), `border`, `caption`, `halo`, `ink_visible` (a line inked only where it lies on a visible region, split into runs, stubs dropped; `geom.visible_runs` gives the runs). |
-| `prep` | Measuring a reference photo: `darkness` (lightness, or `mode='value'` so red and blue read as mid-tones), `orientation`, `ink_outline` (inks a shape's contour, heavier on the side away from the light), `xdog_lines` (contour guides for figures). |
+| `prep` | Measuring a reference photo: `darkness` (lightness, or `mode='value'` so red and blue read as mid-tones), `orientation`, `ink_outline` (inks a shape's contour, heavier on the side away from the light), `xdog_lines` (contour guides for figures), `colour_original` (the colour image a screened reference was made from, lined up with it; `align_offset` checks the fit), `fold_tone` (cloth folds as tone from smooth lightness: the flat lit cloth stays paper). |
 | `prep.ink_contour` | Inks chosen stretches of a shape's edge as hand-length strokes: a ridge where sky meets mountain, a cloud's lit underside, the top of a grove. `keep=` picks the stretches, `style=` varies pen and weight per stretch. |
 | `Frame` | A reference image placed on the page. `P`/`pts` map reference px to page px, `to_ref` and `page_box` map back and boxes across, `up`/`upm` scale arrays and masks, `lay` lays tone from reference-sized masks and levels, `poly`/`disc`/`line` draw hand-placed shapes given in reference px. |
 | `nature` | Drawn vegetation: `blade`, `edge_grass` (blades along a bank's edges, leaning outward), `tufts`, `seedlings` (plants in water, with reflections), `clump_edge` (a mask's edge made into a row of bumps: moss, bushes), `moss` (small bump marks, denser toward the shade), `scallops` (an outline drawn as small arcs), `canopy` (foliage from a lightness map: flat tone steps, clumpy lit masses with leaf arcs on their lower sides, single drawn leaves where near), `rock` (a rock from a mask: lit planes cut into flat steps, thin lines on the plane borders, heavy outline away from the light, cracks, ground shadow; `poly_mask` makes the mask). `depth(y)` sets size and density by distance. |
@@ -166,18 +166,22 @@ strength, lines can come off the edge of their tone, and outlines traced in many
 | `water` | Still water: `calm_level` (line tone without streaks from things standing in it), `fill_under` (no halos around them), `mirror` (reflections), `ripples`. Use `angle=water.HORIZONTAL` for line tone. |
 | `tools` | Working aids: `gridcrop` (a reference crop with a labelled grid, for reading coordinates), `fragment` (draw functions on a sheet that works only inside a box: exactly what the page has there, without drawing the rest), `quick` (one area of a whole drawing script, by page or reference box), `trio` (previous drawing, new drawing and reference cut to one reference box), `tiles` (drawing and reference cut into matching tiles), `compare` (drawn area beside the reference), `pin` (the page round a review comment pinned at x%, y%, beside the same area of the reference), `cut_parts` (what a panel edge or cut takes off a figure: a sawn-off finger shows up as a small loss from a big piece). `layers` (reference, drawing and masks side by side), `before_after` (a review round on one sheet), `strip` (one part of every figure in a grid), `probe` (colour and classes along a line), `keep` (save a script's masks when `DUMP` is set), `owners` (which stroke, fill or tone drew at a point, with the script line). |
 | `sketch` | The pencil layer: `Sheet.pencil` draws on it (shown in non-photo blue with `png(..., sketch=True)` or `'only'`, replay `--sketch on`; never in the page or print files), `Sheet.erase` rubs part of it out, `Sheet.clear_sketch` drops it. Construction helpers: `head` (Loomis construction in 3D: cranium ball with flat side planes, ears, jaw, centre and feature lines, from facing us to a full profile and looking up or down; returns the eye, brow, nose, mouth, chin, ear and jaw points for inking), `ellipse` (loose freehand laps), `line` (ruled guide), `curve` (gesture), `figure` (stick-and-bean body), `perspective` (horizon and rays from vanishing points). See `examples/pencil_sketch`. |
-| `face` | The parts an expression is made of: `brow` (a tapered solid shape; `ribbon_of` measures one from a mask), `iris` (cel layers, rim, streaks, pupil, catch-lights), `eye_white` (the lid's shadow), `open_mouth` (black inside, toned tongue with a darker core, paper teeth with shaded corners, one lip line), `blush` (slanted hatching), `blush_tone` (a graded tone that fades out at its edge), `gloom` (vertical line tone for dread), `sweat`, `closed_eye`, `closed_smile`. See `examples/expressions`. |
+| `face` | The parts an expression is made of: `brow` (a tapered solid shape; `ribbon_of` measures one from a mask), `iris` (cel layers, rim, streaks, pupil, catch-lights), `eye_white` (the lid's shadow), `open_mouth` (black inside, toned tongue with a darker core, paper teeth with shaded corners, one lip line), `blush` (slanted hatching), `blush_tone` (a graded tone that fades out at its edge), `gloom` (vertical line tone for dread), `sweat`, `closed_eye`, `closed_smile`, `round_iris` (a round manga iris drawn whole: one true-circle rim, dark outer band, light crescent with streaks, tall pupil, catch-lights, fine screen) with `reserve_iris` (keeps traced lines off it). See `examples/expressions` and `examples/cherry_blossom`. |
 | `replay` | `python -m manga.replay journal.jsonl --scale S --out file.png [--bw] [--until N]`, or `--dpi 600 [--fit letter] --bw` for a printer |
 | `printtest` | `python -m manga.printtest make` draws a Letter pen/tone calibration page at 600 dpi; `analyze scan.png --out dir` measures a scan of the printed page (scale, tone gain, line widths, white-line fill-in, pens) against the file. |
 | `build` | `python -m manga.build examples/x/panel.py --print 2` (or `--dpi 600 --fit letter`): runs the script with a new journal, swaps it in only when the run succeeds, then replays the print from it. Use it instead of running the script and the replay by hand, so the print always matches the drawing. |
 | `quick` | `python -m manga.quick examples/x/panel.py --ref-box x0 y0 x1 y1 --out try.png [--old panel.png]`: one area of the drawing, as the full build would draw it, in a fraction of the time; with `--old`, the previous drawing, the try and the reference side by side. |
 | `settings` | `python -m manga` shows the style settings in effect; see "Your own style settings" above. `tone(..., soft_mm=2)` gives one tone a soft edge |
-| `animate` | `python -m manga.animate journal.jsonl --out drawing.mp4 [--gif drawing.gif] [--seconds 20]`: a film of the page being drawn, replayed from its journal in drawing order. Needs ffmpeg. |
+| `animate` | `python -m manga.animate journal.jsonl --out drawing.mp4 [--gif drawing.gif] [--seconds 20] [--order lines]`: a film of the page being drawn, replayed from its journal in drawing order; `--order lines` shows the pen lines first on bare paper, then the tones and blacks filling in under them. Needs ffmpeg. |
+| `marks` | `python -m manga.marks marked.png [--script panel.py] [--base unmarked.png]`: reads the coloured lines and boxes someone drew on a page or reference and prints them as coordinates (page px, and reference px through the script's `FR`). A line comes out as its centre line, ready for `geom.catmull`; a closed mark as a box. `marks.find` and `marks.to_ref` do the same in code. |
+| `variants` | `python -m manga.variants panel.py --set NAME=0.3,0.45,0.6 --ref-box x0 y0 x1 y1 [--ref ref.png] --out v.png`: one area drawn once per value of a module constant, labelled, side by side (with the reference last), so "darker" or "lighter" is settled in one look. |
+| `blossom` | Small cherry blossoms drawn one by one: `find` (where the reference has a small flower and no traced outline), `draw` (five notched petals, seams, stamens, a toned heart; front to back so clusters overlap; `far=` makes distant ones a thin outline). |
+| `texture` | Drawn surface textures: `weave_rings` (woven straw as staggered dash rings round a centre, heavier in shade). |
 
 ## Workflow that has worked
 
 Gathered from every example so far (pool page, rice field, both expression panels, the pencil bust and its
-six-angle sheet, the forest path) and grouped by stage. The example a point came from is in brackets.
+six-angle sheet, the forest path, the cherry-blossom girl) and grouped by stage. The example a point came from is in brackets.
 
 **Before drawing**
 
@@ -284,6 +288,39 @@ six-angle sheet, the forest path) and grouped by stage. The example a point came
     structure, a texture you can only guess, a pose you have no view of), add a line to
     `manga/REFERENCES-WANTED.md` and tell Michael in that reply what reference would help, instead of
     spending rounds on a guess. [forest, city, angles]
+25. **With a screened reference, ask for its colour original at the start.** The screen's dots blur into blotches;
+    the colour image it was made from lines up with it exactly and has the same shapes as clean shading.
+    `prep.colour_original` loads it lined up (and warns if it isn't the same framing); take fold and shade shapes
+    from it (`prep.fold_tone`), and blacks and lines from the screened reference. [cherry blossom]
+26. **When the reader marks a line or a box, use the marks, not a guess.** `python -m manga.marks marked.png
+    --script panel.py` turns a marked-up copy into coordinates in reference px; a guessed path outline took two
+    rounds, the marked one none. Trim a mark where it runs into something it should stop at. [cherry blossom]
+27. **Parts drawn whole own their area: reserve it before tracing.** A drawn iris, blossom or weave and a traced
+    line on the same spot fight (the traced rim bent the drawn circle). `face.reserve_iris` / `sh.reserve(mask)`
+    before `trace.ink_line_art`; the helpers in `face`, `blossom` and `texture` are the drawn parts to reach for
+    first. [cherry blossom]
+28. **For "darker" or "lighter", send strengths side by side.** Make the number a module constant and run
+    `python -m manga.variants panel.py --set NAME=a,b,c --ref-box ...`; the reader picks one in one look instead
+    of one round per step. [cherry blossom]
+29. **Measure a sample before the first stroke, and your drawing against it after.** `tools.manner(sample)` (or
+    `python -m manga.manner sample.png`) gives line width, stroke length, direction and the grey levels in use,
+    with the nearest engine pen; `manner.compare(sample, drawing)` says where the drawing departs from it.
+30. **Shade with a few flat tone values.** `flat.flat_levels(ref, n=3)` reads paper, n tones and black from a
+    reference as shapes (black and paper by the black and white rules); `flat.lay` lays each as one even tone, with
+    `blend_px` to fade where two meet (the blend rule).
+31. **Count strokes against a hand.** `python -m manga.strokes page.jsonl` reports strokes per area, how many are
+    specks shorter than three widths, and whether one pen did the whole sheet: the "painting pixels" trap, caught
+    from the journal. Traced line art is reported in its pieces, so read it as a prompt to look.
+32. **End every round with one command.** `python -m manga.review panel.py --build --print 2` builds, then writes
+    `review/round-N/` (tiles, before/after of what changed, checks overlay, outline gaps, moire, stroke report,
+    report.txt with a weak-spots list to fill in). `manga.checks.outline_check` finds reference edges that no ink
+    line carries (a silhouette gone invisible); `moire_check` looks for beating dot tones in the print.
+33. **Keep rounds fast.** `python -m manga.build panel.py --cached` skips an unchanged build (engine, script folder
+    and data hashed); `python -m manga.quick panel.py --ref-box ... --paste panel.png` redraws one area in place,
+    exactly as the full drawing has it, and keeps `panel.before.png`.
+34. **Run the regression gallery after changing a helper.** `python -m manga.gallery check` redraws seven fixed
+    fragments (brow, closed eye, ear, ink-vs-tone edge, moss, windows, hatching) and says which moved; look at
+    `gallery-diff/` and `accept` only what you meant to change.
 
 ## Examples
 
@@ -299,6 +336,9 @@ six-angle sheet, the forest path) and grouped by stage. The example a point came
   construction, then ink over it. Shows the sketch layer and `manga.sketch` (see its README).
 - `examples/forest_path/`: a wide panel with no figure, drawn from a reference image: trunks, light shafts,
   moss, roots and ferns (see its README).
+- `examples/cherry_blossom/`: a tall panel from a reference already in the published-manga look (straw hat,
+  black hair, freckles, cherry trees); the reference's lines and value redrawn with pens and one dot tone, eyes,
+  freckles and the straw weave drawn by hand (see its README).
 - `examples/head_angles/`: a bob-haired girl from six angles (front, three-quarter, profile, back, back from
   above, looking up), re-inked from Michael's reference sheet. Shows `manga.hair` and an eye pass for manga
   irises read from line art.
@@ -322,5 +362,6 @@ replays to the same sheet at x1 and x2. GitHub runs them on every push that touc
   simplified; detailed characters, hands and dynamic poses need a reference.
 - Lettering is caption boxes with bundled OFL faces chosen by role (`face=`, see `effects.FACES`); speech balloons
   are drawn per page, and there is no vertical text yet. The Noto JP faces cover JIS X 0208 only.
-- Tone is laid flat. There is no moiré check when two dot tones overlap at different angles.
+- Tone is laid flat. `checks.moire_check` flags beating between dot tones in a print, but it is a first pass: a
+  steep tone gradient also ripples, so look at the worst tiles.
 - The noise (sand) tone is only roughly scale-stable, because its grain size is rounded to whole pixels.

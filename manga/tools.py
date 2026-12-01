@@ -453,3 +453,10 @@ def tiles(drawn, ref, frame, cols=3, rows=2, out=None, height=700):
             res.append(t)
     return res
 
+
+
+def manner(img, px_per_mm=8.0, **kw):
+    """Measure a sample's manner (line width, stroke length, direction, grey palette) before the first stroke:
+    see manga.manner. `tools.manner(sample)['suggest']['notes']` says it in plain words."""
+    from .manner import measure
+    return measure(img, px_per_mm=px_per_mm, **kw)

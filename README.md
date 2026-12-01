@@ -1,5 +1,8 @@
 # aibrushmanga: a manga ink engine for AI models
 
+<p align="center"><img src="manga/examples/cherry_blossom/drawing.gif" width="420"
+alt="The cherry-blossom panel being drawn by the engine: pen lines first, then tone and blacks"></p>
+
 aibrushmanga draws manga in black ink on white paper, from Python. A model (or a person) places nib-pen strokes with
 pressure and taper, lays screentone and hatching, scrapes white-out, adds focus and speed lines, rules panel borders
 and letters captions. Every call goes into a journal, so a page drafted at screen size replays stroke for stroke at
@@ -73,6 +76,16 @@ Every pull request merged into `main` gets a GitHub release (patch bump by defau
 - **Hair, head angles and hands (#16).** Michael's hair, head-angle and hand references in
   `manga/references/`; `manga.hair` (hair as flow: stipple steps, strands, white slivers); two new examples,
   `head_angles` (six angles of one girl) and `hand_poses` (six hands).
+- **Review and rules tooling.** `python -m manga.review` (one command per review round, numbered folders),
+  `checks.outline_check` and `checks.moire_check`, `manga.strokes` (stroke count against a hand), `manga.manner`
+  (`tools.manner`: measure a sample's line width, stroke length, direction and grey levels), `manga.flat` (a few flat
+  tone values), `manga.gallery` (seven-fragment regression gallery), `build --cached` and `quick --paste`.
+- **Cherry-blossom girl (#15).** A tall panel drawn from the first reference in the published-manga
+  look (`examples/cherry_blossom/`): hand-drawn manga eyes, freckles, straw weave, black hair with scraped shine.
+  New helpers from it: `face.round_iris`, `manga.blossom`, `texture.weave_rings`, `prep.colour_original` and
+  `prep.fold_tone` (shading from a screened reference's colour original), `Sheet.reserve` (traced lines stay off
+  hand-drawn parts), `python -m manga.marks` (a marked-up image to coordinates), `python -m manga.variants`
+  (strengths side by side) and `animate --order lines` (lines first, then tone).
 - **2026-11-30, pen/tone print test (#13).** `python -m manga.printtest make` draws a Letter 600 dpi calibration
   page (line widths, pens, tone steps, gradients, hatching, black/white, moiré, gratings, lettering); `analyze`
   measures a scan of the printed page against the file.

@@ -13,8 +13,15 @@ before the next round instead of after it. Move a line to "Got it" when a refere
 
 ## Got it
 
-| What | Reference | Used in | Arrived |
+Arrived 2026-11-30 (hair sheet, head angles, hand poses, sakura sheet, straw-hat sheet, eye sheet):
+
+| What is hard | What went wrong | Reference that would help | Added |
 |-|-|-|-|
-| Hair as flow | `references/hair-styles.png` (eight hair styles, inked) | `manga.hair` (measured: dark stipple, strands, sliver highlights) | 2026-11-30 |
-| Profile and extreme angles of a head | `references/head-angles.png` (six angles of one girl) | `examples/head_angles` | 2026-11-30 |
-| Hands | `references/hand-poses.png` (six poses) | `examples/hand_poses` | 2026-11-30 |
+| Profile and extreme angles of a head | Far cheek straight, side lock a slab, eye too small | A turnaround sheet of the character (front, three-quarter, side, back) | 2026-11-29 |
+| Hands | Traced hands read as shapes, not anatomy | Hands in a few poses (open, fist, holding a cup or pen) | 2026-11-29 |
+| Hair as flow | Strands are uniform; no clumps or tapered locks | An inked hair sample at close range | 2026-11-29 |
+| Cherry blossom clusters | Small flowers among the stippled ones lose their outlines and read as white blobs | A close-up of a blossom cluster inked in the same look (flowers at a few sizes) | 2026-11-30 |
+| Straw-hat weave | Drawn as rings of short strokes; reads as scribble, not weave | A close-up of a straw brim in the same look | 2026-11-30 |
+
+Used so far: the hair sheet in `manga.hair`, the head angles in `examples/head_angles`, the hand poses in
+`examples/hand_poses` (with their colour versions, 2026-12-01).

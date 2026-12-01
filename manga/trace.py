@@ -109,12 +109,14 @@ def trace(skel):
 
 @configurable('trace.ink_line_art')
 def ink_line_art(sheet, lines, pens=('maru', 'g_pen'), split_mm=0.25, min_len_px=4.0, beta_px=3.0, tol=0.6,
-                 seed=0, weight=1.3, min_px=1.3, even=0.0, smooth_px=0.0):
+                 seed=0, weight=1.3, min_px=1.3, even=0.0, respect_reserved=True, smooth_px=0.0):
     """Draw a line mask (bool, base px) as pen strokes.
 
     pens     -- (thin pen, thick pen): lines narrower than split_mm get the first.
     beta_px  -- parts of the mask thicker than 2*beta_px are solid black areas, not lines: they are filled, not
                 stroked. Returns (strokes, beta_mask).
+    respect_reserved -- leave out the areas hand-drawn parts reserved on the sheet (Sheet.reserve), so a traced
+                line never lands on a drawn iris, blossom or weave.
     even     -- 0..1: how far each line's width is pulled to its own median. The traced mask swells where
                 lines meet or blur; an inker's hand keeps a line's weight and changes it gradually.
     smooth_px -- smooth each traced path along its length by this many px (ends kept in place). A skeleton
@@ -124,6 +126,10 @@ def ink_line_art(sheet, lines, pens=('maru', 'g_pen'), split_mm=0.25, min_len_px
     from .pens import get as get_pen
     rng = np.random.default_rng(seed)
     m = np.asarray(lines, bool)
+    res = getattr(sheet, 'reserved', None)
+    res = res() if callable(res) else None
+    if respect_reserved and res is not None and res.shape == m.shape:
+        m = m & ~res
     dist = nd.distance_transform_edt(m)
     beta = nd.binary_dilation(dist > beta_px, iterations=int(np.ceil(beta_px)))
     beta &= m
