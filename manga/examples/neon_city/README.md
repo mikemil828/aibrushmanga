@@ -96,3 +96,9 @@ With `LSRC=manga` the near corner buildings and every wall above street level no
 reference's coverage (steps of 0.08, black only where it is black) instead of v1's hand shapes, hand railings,
 awnings and plants (the extracted lines carry those). Still weak: the street-level shop fronts lost their frames and
 plants, the mid walls are lighter and flatter than the reference, the far road is too light, glyphs only outlined.
+
+### v2 round 3 (2026-12-01)
+Street-level line pass: below y=560 between the near buildings the dark threshold for line extraction is 0.42 (paler,
+thinner lines: shop frames, mullions), and the far road takes its tone from the reference's coverage. Still weak: the
+far road is only partly dark (v1's road polygon no longer fits the redrawn road exactly), the crossing's stripes
+break up (v1 hand stripes follow the old picture), poles and signals are v1 hand data and heavier than the reference.

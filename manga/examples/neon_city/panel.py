@@ -158,6 +158,11 @@ def level_map():
     fr = road & (YY < 640)
     lv[fr] = np.maximum(lv[fr], np.clip((YY[fr] - 470) / 170, 0, 1) * 0.3)
     lv[far_band & road] = 0.34
+    if NOHAND:
+        # far road: the redrawn reference's own coverage (dark wet asphalt), not a thin light tone
+        Lr = nd.gaussian_filter(L, 2.0)
+        qr = np.round(np.clip(1.0 - Lr, 0, 1) / 0.08) * 0.08 * 0.95
+        lv[fr] = qr[fr]
     # the crosswalk stripes are paper
     lv[stripes] = 0
     # foreground buildings: dark, few steps
@@ -876,7 +881,8 @@ def reflections(sh):
 def line_mask():
     """The reference's drawn lines apart from its dot screen: dark pixels that survive an opening with a 15 px line
     in some direction (dots are 2 px, lines are long), minus the dense dark places, which are black areas."""
-    dark = RAWL < 0.3
+    thr = np.where((YY > 560) & (XX > 330) & (XX < 1525), 0.42, 0.3)     # street level: paler, thinner lines
+    dark = RAWL < thr
     out = np.zeros_like(dark)
     for a in np.linspace(0, np.pi, 12, endpoint=False):
         k = np.zeros((15, 15), bool)
