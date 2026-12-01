@@ -299,6 +299,25 @@ six-angle sheet, the forest path, the cherry-blossom girl) and grouped by stage.
 28. **For "darker" or "lighter", send strengths side by side.** Make the number a module constant and run
     `python -m manga.variants panel.py --set NAME=a,b,c --ref-box ...`; the reader picks one in one look instead
     of one round per step. [cherry blossom]
+29. **Measure a sample before the first stroke, and your drawing against it after.** `tools.manner(sample)` (or
+    `python -m manga.manner sample.png`) gives line width, stroke length, direction and the grey levels in use,
+    with the nearest engine pen; `manner.compare(sample, drawing)` says where the drawing departs from it.
+30. **Shade with a few flat tone values.** `flat.flat_levels(ref, n=3)` reads paper, n tones and black from a
+    reference as shapes (black and paper by the black and white rules); `flat.lay` lays each as one even tone, with
+    `blend_px` to fade where two meet (the blend rule).
+31. **Count strokes against a hand.** `python -m manga.strokes page.jsonl` reports strokes per area, how many are
+    specks shorter than three widths, and whether one pen did the whole sheet: the "painting pixels" trap, caught
+    from the journal. Traced line art is reported in its pieces, so read it as a prompt to look.
+32. **End every round with one command.** `python -m manga.review panel.py --build --print 2` builds, then writes
+    `review/round-N/` (tiles, before/after of what changed, checks overlay, outline gaps, moire, stroke report,
+    report.txt with a weak-spots list to fill in). `manga.checks.outline_check` finds reference edges that no ink
+    line carries (a silhouette gone invisible); `moire_check` looks for beating dot tones in the print.
+33. **Keep rounds fast.** `python -m manga.build panel.py --cached` skips an unchanged build (engine, script folder
+    and data hashed); `python -m manga.quick panel.py --ref-box ... --paste panel.png` redraws one area in place,
+    exactly as the full drawing has it, and keeps `panel.before.png`.
+34. **Run the regression gallery after changing a helper.** `python -m manga.gallery check` redraws seven fixed
+    fragments (brow, closed eye, ear, ink-vs-tone edge, moss, windows, hatching) and says which moved; look at
+    `gallery-diff/` and `accept` only what you meant to change.
 
 ## Examples
 
@@ -335,5 +354,6 @@ replays to the same sheet at x1 and x2. GitHub runs them on every push that touc
   simplified; detailed characters, hands and dynamic poses need a reference.
 - Lettering is caption boxes with bundled OFL faces chosen by role (`face=`, see `effects.FACES`); speech balloons
   are drawn per page, and there is no vertical text yet. The Noto JP faces cover JIS X 0208 only.
-- Tone is laid flat. There is no moiré check when two dot tones overlap at different angles.
+- Tone is laid flat. `checks.moire_check` flags beating between dot tones in a print, but it is a first pass: a
+  steep tone gradient also ripples, so look at the worst tiles.
 - The noise (sand) tone is only roughly scale-stable, because its grain size is rounded to whole pixels.
