@@ -34,6 +34,10 @@ redraw it with pens and tone rather than translate colour:
   against the last like plaited straw; the traced texture inside the brim is dropped, its scalloped edge kept.
 - Fallen petals on the path: the small paper ovals of the reference, scraped out of the ground tone.
 
+- `ref-colour.png` is the colour original the screened reference was made from (same framing, supplied by
+  Michael in round 6). The blouse folds and the sheer skirt take their value from it: the screened reference's
+  stochastic dots give a blotchy value there, the colour one is smooth.
+
 Lessons:
 - A stochastic screen gives a blotchy blurred value. Smooth it more for tone than for the black mask.
 - Mixing a black mask with a near-black tone in hair makes ragged islands. Smooth the black's edge and let the

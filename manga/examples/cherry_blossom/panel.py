@@ -102,6 +102,13 @@ EYEBOX = np.zeros((PH, PW), bool)
 for x0, y0, x1, y1 in zones.EYEZ.values():
     EYEBOX[int(y0 * S):int(y1 * S), int(x0 * S):int(x1 * S)] = True
 BLOUSE = np.zeros((PH, PW), bool); BLOUSE[int(640 * S):int(1180 * S), int(330 * S):int(1060 * S)] = True
+_c = np.asarray(Image.open('ref-colour.png').convert('RGB').resize((RW, RH), Image.BICUBIC), np.float32) / 255
+_blue = nd.binary_opening((_c[..., 2] > _c[..., 0] + 0.12) & (_c.mean(2) > 0.3), iterations=2)
+_blue[:int(600), :] = False
+BLUE = pm(nd.binary_closing(_blue, iterations=3)) & BLOUSE
+CB = pv(nd.gaussian_filter(_c.mean(2), 2.0))
+CS = pv(nd.gaussian_filter(_c.mean(2), 1.5))
+CB_FLAT = float(np.median(CB[BLUE])) - 0.015
 FACE_EYE = nd.binary_dilation(FACE, iterations=int(2 * S))        # the eye box only where it lies on the face
 EYEBOX &= FACE_EYE
 
@@ -235,12 +242,20 @@ def draw(sh):
         lv = np.where(BRIM, lv * 0.8, lv)                             # the weave lines carry the rest
         # the blouse: its fold shading as soft shapes, not specks (round 5)
         bl = BLOUSE & ~HAIRZ & ~FACE & ~SKIRT
-        lv = np.where(bl, np.clip(nd.gaussian_filter(lv, 4) * 1.8, 0, 0.32), lv)
-        lv = np.where(bl & (lv < 0.06), 0, lv)
-        tone(sh, full((lv > 0.02) & ~BL), level=full(lv.astype(np.float32)), lpi=LPI)
+        # Michael (round 6): folds darker, closer to the reference. The blouse gets its own paper point, so
+        # its fold shading (value 0.75-0.86) becomes a light-to-mid tone and only its flat lit cloth is paper
+        # The colour original (ref-colour.png, same framing) has the folds as clean smooth shading, so they are
+        # read from it: the blue cloth's flat value stays paper, the folds darker than it become tone
+        lv = np.where(BLUE, np.clip((CB_FLAT - CB) / 0.16, 0, 1) * 0.55, lv)
+        lv = np.where(BLUE & (lv < 0.04), 0, lv)
+        # the sheer skirt (round 6): its value from the colour original, smooth where the screened one is choppy
+        lv = np.where(SKIRT & ~BL, 0.15 + 0.72 * np.clip((0.30 - CS) / 0.30, 0, 1), lv)
+        lv = np.where(SKIRT & (nd.gaussian_filter(VP, 3) > 0.8), 0, lv)                     # the fallen petals on it stay paper
+        BLk = BL | (SKIRT & (nd.gaussian_filter(CS, 3) < 0.045))     # the skirt's black core as one mass
+        tone(sh, full((lv > 0.02) & ~BLk), level=full(lv.astype(np.float32)), lpi=LPI)
         sh.fill(full(nd.gaussian_filter(GROUND_PETALS.astype(np.float32), 1.2) > 0.45), mode='white')
         # 2. the true blacks
-        sh.fill(full(BL & ~(EYEBOX & FACE)))
+        sh.fill(full(BLk & ~(EYEBOX & FACE)))
         # 2b. the straw brim: concentric weave rings, drawn (not traced) round the crown
         with sh.part('body'):
             weave(sh)
