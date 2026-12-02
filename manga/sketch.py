@@ -419,6 +419,102 @@ def figure(sh, joints, head_r, pressure=0.35, seed=None):
                 ellipse(sh, p, 0.12 * head_r, pressure=pressure * 0.8, passes=1, seed=s())
 
 
+# finger thickness (diameter) at the knuckle and at the tip, in palm lengths (wrist to middle knuckle)
+FINGER_W = {'thumb': (0.27, 0.2), 'index': (0.21, 0.165), 'middle': (0.22, 0.17), 'ring': (0.205, 0.16),
+            'little': (0.175, 0.135)}
+HAND_FINGERS = {'thumb': (1, 2, 3, 4), 'index': (5, 6, 7, 8), 'middle': (9, 10, 11, 12), 'ring': (13, 14, 15, 16),
+                'little': (17, 18, 19, 20)}
+
+
+def _capsule(a, b, ra, rb, n=10):
+    """Outline of a tapered capsule from a (radius ra) to b (radius rb): two side lines and round ends."""
+    a, b = np.asarray(a, float), np.asarray(b, float)
+    d = b - a
+    L = max(np.hypot(*d), 1e-6)
+    t = d / L
+    ang = np.arctan2(t[1], t[0])
+    end_b = [b + rb * np.array([np.cos(ang + s), np.sin(ang + s)]) for s in np.linspace(-np.pi / 2, np.pi / 2, n)]
+    end_a = [a + ra * np.array([np.cos(ang + s), np.sin(ang + s)]) for s in np.linspace(np.pi / 2, 3 * np.pi / 2, n)]
+    return np.array(end_b + end_a)
+
+
+def hand(sh, pts, depth=None, width=1.0, pressure=0.35, draw=True, seed=None):
+    """Construct a hand from its 21 joints (MediaPipe / OpenPose order, see manga.pose): the palm as a slab
+    from the wrist to the knuckle arc, the thumb's fleshy base, each finger as three tapered cylinders with a
+    circle at every joint, and the knuckle arc across the back.
+
+    pts    -- (21, 2) joints in base px: 0 wrist; thumb 1-4; index 5-8; middle 9-12; ring 13-16; little 17-20.
+              Get them from pose.detect_hand, pose.from_openpose, or place them yourself.
+    depth  -- optional (21,) relative depth, smaller = nearer (pose.detect_hand gives it); it orders which part
+              covers which. Without it the thumb is in front of the fingers and the fingers in front of the palm.
+    width  -- scales all finger and palm thickness (1 = an average adult hand; manga girls' hands ~0.85).
+
+    Returns {'parts': [{'name', 'poly' (outline, base px), 'z'} ... nearest first], 'palm_len', 'joints',
+    'radius' (per joint)} for hand.ink(), which inks the visible outlines.
+    """
+    P = np.asarray(pts, float)
+    L = float(np.hypot(*(P[9] - P[0])))
+    if L < 1e-6:
+        L = float(np.ptp(P, 0).max()) * 0.45
+    rad = np.zeros(21)
+    for f, idx in HAND_FINGERS.items():
+        w0, w1 = FINGER_W[f]
+        for k, j in enumerate(idx):
+            rad[j] = 0.5 * width * L * (w0 + (w1 - w0) * k / 3)
+    rad[0] = 0.5 * width * L * 0.55
+    rad[1] = 0.5 * width * L * 0.42
+    z = np.zeros(21) if depth is None else np.asarray(depth, float)
+    # palm: wrist, the thumb's base pad, round the knuckles to the little-finger edge, back to the wrist
+    ax = P[9] - P[0]
+    ax = ax / max(np.hypot(*ax), 1e-6)
+    side = np.array([-ax[1], ax[0]])
+    s5 = np.sign(np.dot(P[5] - P[17], side)) or 1.0     # +side points toward the index finger
+    out5 = P[5] + s5 * side * rad[5] * 0.9
+    out17 = P[17] - s5 * side * rad[17] * 1.1 - ax * rad[17] * 0.3
+    w_thumb = P[0] + s5 * side * rad[0]
+    w_little = P[0] - s5 * side * rad[0] * 1.05
+    knuck = [P[j] + ax * rad[j] * 0.4 for j in (5, 9, 13, 17)]
+    # the thumb's fleshy base (thenar) bulges out from the wrist past the thumb's first joint
+    d12 = P[2] - P[1]
+    n12 = np.array([-d12[1], d12[0]]) / max(np.hypot(*d12), 1e-6)
+    n12 = n12 if np.dot(n12, P[1] - P[9]) > 0 else -n12
+    thenar = P[1] + n12 * rad[1] * 1.1
+    palm = np.array([w_thumb, thenar, P[2] + n12 * rad[2] * 0.6, (P[2] + P[5]) / 2, out5] + knuck + [out17, (out17 + w_little) / 2
+                    - s5 * side * rad[17] * 0.15, w_little])
+    from .geom import catmull
+    palm = np.asarray(catmull(list(palm) + [palm[0]], per=6))
+    parts = [{'name': 'palm', 'poly': palm, 'z': float(z[[0, 5, 9, 13, 17]].mean()), 'r': float(rad[9])}]
+    for f, idx in HAND_FINGERS.items():
+        chain = idx[1:] if f == 'thumb' else idx
+        polys = [_capsule(P[a], P[b], rad[a], rad[b]) for a, b in zip(chain, chain[1:])]
+        parts.append({'name': f, 'polys': polys, 'poly': np.concatenate(polys), 'z': float(z[list(idx)].mean()),
+                      'r': float(rad[list(idx)].mean())})
+    if depth is None:
+        order = {'thumb': -3, 'index': -2, 'middle': -2, 'ring': -2, 'little': -2, 'palm': 0}
+        for p in parts:
+            p['z'] = order[p['name']]
+    # on a tie (a flat hand) the fingers lie over the palm and the thumb over the fingers
+    tie = {'thumb': -2e-3, 'palm': 1e-3}
+    parts.sort(key=lambda p: p['z'] + tie.get(p['name'], 0.0))
+    out = {'parts': parts, 'palm_len': L, 'joints': P, 'radius': rad}
+    if draw:
+        rng = _rng(sh, seed)
+        s = lambda: int(rng.integers(1 << 30))
+        curve(sh, list(palm) + [palm[0]], pressure=pressure, seed=s())
+        curve(sh, [P[j] for j in (5, 9, 13, 17)], pressure=pressure * 0.7, seed=s())
+        for f, idx in HAND_FINGERS.items():
+            chain = ((1,) if f == 'thumb' else ()) + idx
+            curve(sh, [P[0]] + [P[j] for j in chain], pressure=pressure * 0.6, seed=s())
+            for j in chain:
+                ellipse(sh, P[j], rad[j] * 0.75, pressure=pressure * 0.6, passes=1, seed=s())
+            for a, b in zip(chain, chain[1:]):
+                d = P[b] - P[a]
+                n = np.array([-d[1], d[0]]) / max(np.hypot(*d), 1e-6)
+                for sg in (-1, 1):
+                    line(sh, P[a] + sg * n * rad[a], P[b] + sg * n * rad[b], pressure * 0.5, overshoot=0.0, seed=s())
+    return out
+
+
 def perspective(sh, box, horizon_y, vps, rays=12, pressure=0.25, seed=None):
     """A perspective grid inside box (x0, y0, x1, y1): the horizon line and `rays` lines from each
     vanishing point (vps: list of (x, y); a point may lie outside the box). Clipped to the box."""

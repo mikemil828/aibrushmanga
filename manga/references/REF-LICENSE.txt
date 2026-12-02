@@ -1,0 +1,7 @@
+hair-styles.png, head-angles.png and hand-poses.png: supplied by mikemil828 (the owner of this fork) on 2026-11-30
+as reference sheets for the engine. All rights reserved. They are not covered by the AGPL-3.0 license of the code
+in this repository. You may use them only to run the examples and checks in this repository; do not redistribute
+them or reuse them elsewhere.
+
+hair-styles-colour.png, head-angles-colour.png and hand-poses-colour.png: colour versions of the same sheets,
+supplied by mikemil828 on 2026-12-01 under the same terms.

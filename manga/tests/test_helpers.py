@@ -622,3 +622,27 @@ def test_blend_check_finds_a_bare_cut_but_not_a_lined_one_or_a_blend(tmp_path):
     assert n['bare'] > 60
     assert n['line'] < 0.2 * n['bare']
     assert n['blend'] < 0.5 * n['bare']
+
+
+def test_hair_flow_follows_stripes():
+    from manga import hair
+    yy, xx = np.mgrid[:120, :120]
+    lum = (0.5 + 0.4 * np.sin(xx / 3.0)).astype(np.float32)          # vertical stripes: strands run up-down
+    m = np.ones((120, 120), bool)
+    ang = hair.flow(lum, m)
+    a = np.abs(np.cos(ang[30:90, 30:90]))                              # |cos| near 0 means vertical
+    assert np.median(a) < 0.2
+
+
+def test_hair_draw_tones_mask_and_scratches_slivers():
+    from manga import hair
+    sh = Sheet(200, 200, px_per_mm=8)
+    lum = np.full((200, 200), 0.3, np.float32)
+    yy, xx = np.mgrid[:200, :200]
+    lum[(np.abs(xx - 100) < 3) & (np.abs(yy - 100) < 20)] = 0.95      # one bright streak: a highlight
+    m = (xx - 100) ** 2 + (yy - 100) ** 2 < 80 ** 2
+    r = hair.draw(sh, lum, m, rng=np.random.default_rng(0))
+    assert r['strands'] > 5 and r['highlights'] >= 1
+    inner = nd.binary_erosion(m, iterations=6)
+    assert 0.3 < sh.ink[inner].mean() < 0.95                           # toned, not black, not paper
+    assert sh.ink[~nd.binary_dilation(m, iterations=3)].max() == 0     # nothing outside the hair
