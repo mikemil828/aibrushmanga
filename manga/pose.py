@@ -1,0 +1,480 @@
+"""Pose from a picture: hand joints and head angles, to feed the pencil construction (sketch.hand, sketch.head).
+
+The point is to draw a hand or a head in a pose you have no drawing of: get the pose from anything that has it
+(a photo of your own hand, a 3D doll, a DWPose/OpenPose run in ComfyUI, a rough doodle), turn it into a pencil
+construction, and ink over the construction.
+
+    from manga import pose, sketch
+    h = pose.detect_hand('my_hand.jpg')                 # 21 joints (MediaPipe order), or None
+    pose.save('my_hand.json', hand=h)                   # fix points by hand in the JSON if the detector slipped
+    sketch.hand(sh, pose.place(h['points'], centre=(600, 800), size=300))
+
+    f = pose.detect_head('face.jpg')                    # face landmarks -> angles
+    p = pose.head_params(f)                             # {'c','r','turn','tilt','nod'} in the picture's px
+    sketch.head(sh, (600, 500), 220, turn=p['turn'], tilt=p['tilt'], nod=p['nod'])
+
+Detection uses MediaPipe (optional: pip install mediapipe; the two small model files are downloaded on first
+use into ~/.cache/aibrushmanga, or set MANGA_POSE_MODELS to a folder holding hand_landmarker.task and
+face_landmarker.task). It is trained on photos, so on drawings it is hit and miss: it is run on several crops
+and sizes and the most confident result is kept, but always look at the overlay (python -m manga.pose ... --out)
+and correct the JSON when it is wrong. Poses from OpenPose/DWPose JSON (ComfyUI's pose preprocessors can save it)
+are read with from_openpose() and need no detector at all.
+
+Head angles do not trust the detector's 3D: they are read from four 2D points (both eye centres, nose tip, chin)
+against the engine's own head model (sketch.head), so the angle that comes out is the one that rebuilds the same
+face. That also works for OpenPose faces and points you place yourself.
+"""
+import json
+import os
+import urllib.request
+
+import numpy as np
+
+# MediaPipe / OpenPose hand order: 0 wrist; thumb 1-4; index 5-8; middle 9-12; ring 13-16; little 17-20
+FINGERS = {'thumb': (1, 2, 3, 4), 'index': (5, 6, 7, 8), 'middle': (9, 10, 11, 12), 'ring': (13, 14, 15, 16),
+           'little': (17, 18, 19, 20)}
+HAND_EDGES = [(0, 1), (1, 2), (2, 3), (3, 4), (0, 5), (5, 6), (6, 7), (7, 8), (5, 9), (9, 10), (10, 11),
+              (11, 12), (9, 13), (13, 14), (14, 15), (15, 16), (13, 17), (0, 17), (17, 18), (18, 19), (19, 20)]
+
+# face points used for the head angle, per landmark scheme: eye contours (viewer's left eye, viewer's right
+# eye), nose tip, chin
+FACE_IDX = {
+    'mediapipe': {'eye_l': [33, 133, 159, 145, 160, 144, 158, 153], 'eye_r': [263, 362, 386, 374, 387, 373, 385, 380],
+                  'nose': [1], 'chin': [152]},
+    'openpose': {'eye_l': list(range(36, 42)), 'eye_r': list(range(42, 48)), 'nose': [30], 'chin': [8]},
+}
+
+MODELS = {
+    'hand': ('hand_landmarker.task', 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/'
+                                     'hand_landmarker/float16/latest/hand_landmarker.task'),
+    'face': ('face_landmarker.task', 'https://storage.googleapis.com/mediapipe-models/face_landmarker/'
+                                     'face_landmarker/float16/latest/face_landmarker.task'),
+}
+_DET = {}
+
+
+def _model(kind):
+    name, url = MODELS[kind]
+    d = os.environ.get('MANGA_POSE_MODELS') or os.path.join(os.path.expanduser('~'), '.cache', 'aibrushmanga')
+    path = os.path.join(d, name)
+    if not os.path.exists(path):
+        os.makedirs(d, exist_ok=True)
+        urllib.request.urlretrieve(url, path + '.part')
+        os.replace(path + '.part', path)
+    return path
+
+
+def _detector(kind):
+    if kind not in _DET:
+        try:
+            from mediapipe.tasks import python as mpt
+            from mediapipe.tasks.python import vision
+        except ImportError as e:
+            raise ImportError('pose detection needs mediapipe: pip install mediapipe') from e
+        base = mpt.BaseOptions(model_asset_path=_model(kind))
+        if kind == 'hand':
+            _DET[kind] = vision.HandLandmarker.create_from_options(vision.HandLandmarkerOptions(
+                base_options=base, num_hands=1, min_hand_detection_confidence=0.05,
+                min_hand_presence_confidence=0.05, min_tracking_confidence=0.05))
+        else:
+            _DET[kind] = vision.FaceLandmarker.create_from_options(vision.FaceLandmarkerOptions(
+                base_options=base, num_faces=1, min_face_detection_confidence=0.05,
+                min_face_presence_confidence=0.05))
+    return _DET[kind]
+
+
+def close():
+    """Close the detectors. Call it when done detecting in a script: mediapipe complains at exit otherwise."""
+    for d in _DET.values():
+        d.close()
+    _DET.clear()
+
+
+def _image(img):
+    from PIL import Image
+    if isinstance(img, Image.Image):
+        return img.convert('RGB')
+    if isinstance(img, (str, os.PathLike)):
+        return Image.open(img).convert('RGB')
+    a = np.asarray(img)
+    if a.dtype != np.uint8:
+        a = (np.clip(a, 0, 1) * 255).astype(np.uint8)
+    if a.ndim == 2:
+        a = np.stack([a] * 3, -1)
+    return Image.fromarray(a[..., :3])
+
+
+def _tries(im, box, pads=(0.0, 0.5, 1.0), sizes=(256, 512, 800)):
+    """Square crops of `box` with extra white margin, at several sizes; yields (image, to_px) where to_px maps
+    the detector's normalised x, y back to the picture's px."""
+    from PIL import Image
+    x0, y0, x1, y1 = box
+    crop = im.crop((int(x0), int(y0), int(x1), int(y1)))
+    w, h = crop.size
+    for pad in pads:
+        s = int(max(w, h) * (1 + pad))
+        bg = Image.new('RGB', (s, s), (255, 255, 255))
+        ox, oy = (s - w) // 2, (s - h) // 2
+        bg.paste(crop, (ox, oy))
+        for size in sizes:
+            t = bg.resize((size, size))
+            yield (np.ascontiguousarray(np.asarray(t)),
+                   lambda x, y, s=s, ox=ox, oy=oy: (int(x0) + x * s - ox, int(y0) + y * s - oy))
+
+
+def detect_hand(img, box=None, tries=None):
+    """Find one hand in `img` (path, PIL image or array), inside `box` (x0, y0, x1, y1; default the whole
+    picture). Returns {'points': (21, 2) px, 'depth': (21,) relative depth (negative = nearer, in the same
+    units as x), 'side': 'Left'/'Right' as the detector reads it, 'score': 0..1} or None.
+
+    Several crops and sizes are tried and the most confident hand is kept (`tries` = number of tries that
+    found one is added as 'hits'). On drawings check the result: a confident wrong hand happens."""
+    import mediapipe as mp
+    im = _image(img)
+    box = box or (0, 0, im.width, im.height)
+    det = _detector('hand')
+    best, hits = None, 0
+    for arr, to_px in _tries(im, box):
+        r = det.detect(mp.Image(image_format=mp.ImageFormat.SRGB, data=arr))
+        if not r.hand_landmarks:
+            continue
+        hits += 1
+        sc = r.handedness[0][0].score
+        if best is None or sc > best['score']:
+            lm = r.hand_landmarks[0]
+            pts = np.array([to_px(p.x, p.y) for p in lm])
+            scale = (box[2] - box[0])
+            best = {'points': pts, 'depth': np.array([p.z for p in lm]) * scale,
+                    'side': r.handedness[0][0].category_name, 'score': float(sc)}
+    if best:
+        best['hits'] = hits
+    return best
+
+
+def detect_head(img, box=None):
+    """Find one face in `img` inside `box`. Returns {'points': (478, 2) px (MediaPipe face mesh order),
+    'scheme': 'mediapipe', 'score': fraction of tries that found it} or None. Feed it to head_params()."""
+    import mediapipe as mp
+    im = _image(img)
+    box = box or (0, 0, im.width, im.height)
+    det = _detector('face')
+    found = []
+    n = 0
+    for arr, to_px in _tries(im, box):
+        n += 1
+        r = det.detect(mp.Image(image_format=mp.ImageFormat.SRGB, data=arr))
+        if r.face_landmarks:
+            found.append(np.array([to_px(p.x, p.y) for p in r.face_landmarks[0]]))
+    if not found:
+        return None
+    # the tries disagree on drawings; keep the one closest to the others (a medoid), not the first
+    feats = np.array([_face_feats(f, 'mediapipe')[0] for f in found])
+    med = np.median(feats, 0)
+    k = int(np.argmin(np.abs(feats - med).sum(1)))
+    return {'points': found[k], 'scheme': 'mediapipe', 'score': len(found) / n}
+
+
+def _face_feats(pts, scheme):
+    """(fx, fy), eye midpoint, eye vector, length: the nose's offset from the eye midpoint across the eye
+    line (in eye distances) and down it (in eye-to-chin lengths)."""
+    idx = FACE_IDX[scheme]
+    P = np.asarray(pts, float)
+    el, er = P[idx['eye_l']].mean(0), P[idx['eye_r']].mean(0)
+    nose, chin = P[idx['nose']].mean(0), P[idx['chin']].mean(0)
+    return _feats(el, er, nose, chin)
+
+
+def _feats(el, er, nose, chin):
+    mid = (el + er) / 2
+    ev = er - el
+    d = max(np.hypot(*ev), 1e-6)
+    ex = ev / d
+    ey = np.array([-ex[1], ex[0]])     # down the face (y is down on the page)
+    down = max(np.dot(chin - mid, ey), 1e-6)
+    fx = np.dot(nose - mid, ex) / d
+    fy = np.dot(nose - mid, ey) / down
+    return np.array([fx, fy]), mid, ex, d, down
+
+
+_GRID = None
+
+
+def _grid():
+    """The engine head's (fx, fy) over a grid of turn and nod, to read angles back from a face."""
+    global _GRID
+    if _GRID is None:
+        from . import sketch
+        rows = []
+        for t in np.linspace(-0.9, 0.9, 37):
+            for n in np.linspace(-1, 1, 21):
+                h = sketch.head(None, (0, 0), 1.0, turn=t, nod=n, draw=False)
+                f, mid, ex, d, down = _feats(*(np.asarray(h[k], float) for k in ('eye_l', 'eye_r', 'nose', 'chin')))
+                rows.append((t, n, f[0], f[1], d, down, mid[0], mid[1]))
+        _GRID = np.array(rows)
+    return _GRID
+
+
+def head_params(face=None, *, eye_l=None, eye_r=None, nose=None, chin=None, scheme=None, level=None):
+    """Head angles and placement for sketch.head from a face: {'turn', 'nod', 'tilt', 'c', 'r'} in the
+    picture's px, plus 'fit' (how far off the engine head's eyes, nose and chin land, in cranium radii).
+
+    face  -- a detect_head() result, or {'points': ..., 'scheme': 'mediapipe'|'openpose'}; or give the four
+             points directly (eye centres as seen, nose tip, chin) for a face you marked by hand.
+    level -- the nose's place between the eyes and the chin (head_params(...)['ratio']) on a face from the same
+             artist that looks straight ahead. Artists set the nose higher or lower than the engine head, which
+             reads as a nod; give a level face's ratio and the nod is read relative to it.
+    Turn is limited to +-0.9: past that one eye is hidden and the points no longer say which way."""
+    if face is not None:
+        scheme = scheme or face.get('scheme', 'mediapipe')
+        idx = FACE_IDX[scheme]
+        P = np.asarray(face['points'], float)
+        eye_l, eye_r = P[idx['eye_l']].mean(0), P[idx['eye_r']].mean(0)
+        nose, chin = P[idx['nose']].mean(0), P[idx['chin']].mean(0)
+    el, er, no, ch = (np.asarray(p, float) for p in (eye_l, eye_r, nose, chin))
+    f, mid, ex, d, down = _feats(el, er, no, ch)
+    ratio = float(f[1])
+    G = _grid()
+    if level is not None:
+        g0 = G[np.argmin(np.abs(G[:, 0]) + np.abs(G[:, 1]))]
+        f = np.array([f[0], f[1] + g0[3] - level])
+        # move the nose to where the engine head would have it on a level face
+        no = no + np.array([-ex[1], ex[0]]) * (g0[3] - level) * down
+    turns, nods = np.unique(G[:, 0]), np.unique(G[:, 1])
+    T = G[:, 2].reshape(len(turns), len(nods))      # fx over (turn, nod)
+    N = G[:, 3].reshape(len(turns), len(nods))      # fy over (turn, nod)
+    # alternate: nod from fy at the current turn, turn from fx at the current nod (a rough start) ...
+    turn, nod = 0.0, 0.0
+    for _ in range(4):
+        i = int(np.argmin(np.abs(turns - turn)))
+        o = np.argsort(N[i])
+        nod = float(np.interp(f[1], N[i][o], nods[o]))
+        j = int(np.argmin(np.abs(nods - nod)))
+        o = np.argsort(T[:, j])
+        turn = float(np.interp(f[0], T[:, j][o], turns[o]))
+    # ... then fit the engine head itself on the same two measures and the eye line's slant. Its tilt is a roll
+    # of the 3D head, not a turn of the page, so it shifts the measures a little and is fitted with them. Face
+    # length against eye spacing is left out: artists vary it, and it would read as a nod.
+    from scipy.optimize import least_squares
+    from . import sketch
+    S = np.array([el, er, no, ch])
+    ang = np.arctan2(ex[1], ex[0])
+
+    def head_pts(v):
+        h = sketch.head(None, (0, 0), 1.0, turn=v[0], nod=v[1], tilt=v[2], draw=False)
+        return np.array([h['eye_l'], h['eye_r'], h['nose'], h['chin']], float)
+
+    def place(v):
+        M = head_pts(v)
+        mm, sm = M.mean(0), S.mean(0)
+        r = ((M - mm) * (S - sm)).sum() / max(((M - mm) ** 2).sum(), 1e-9)
+        return M, r, sm - r * mm
+
+    def resid(v):
+        g, _, ev, _, _ = _feats(*head_pts(v))
+        da = np.arctan2(ev[1], ev[0]) - ang
+        return [g[0] - f[0], 2 * (g[1] - f[1]), np.arctan2(np.sin(da), np.cos(da))]
+
+    tilt0 = float(np.degrees(np.arctan2(ex[1], ex[0])))
+    res = least_squares(resid, [turn, nod, tilt0], bounds=([turns[0], nods[0], -90], [turns[-1], nods[-1], 90]),
+                        diff_step=1e-3)
+    turn, nod, tilt = (float(x) for x in res.x)
+    if abs(nod) > nods[-1] - 1e-3:
+        # past the engine head's 30 degrees: hold the nod at its limit and fit the turn and tilt alone, or they
+        # bend to make up the missing nod
+        res = least_squares(lambda v: [resid([v[0], nod, v[1]])[k] for k in (0, 2)], [turn, tilt],
+                            bounds=([turns[0], -90], [turns[-1], 90]), diff_step=1e-3)
+        turn, tilt = (float(x) for x in res.x)
+    M, r, c = place([turn, nod, tilt])
+    r = float(r)
+    fit = float(np.sqrt(((M * r + c - S) ** 2).sum(1).mean()) / max(r, 1e-6))
+    return {'turn': turn, 'nod': nod, 'tilt': tilt, 'c': (float(c[0]), float(c[1])), 'r': r, 'fit': fit,
+            'ratio': ratio, 'past_limit': bool(abs(nod) > nods[-1] - 1e-3 or abs(turn) > turns[-1] - 1e-3)}
+
+
+def from_openpose(src, person=0):
+    """Read an OpenPose / DWPose JSON (a path, a JSON string or the parsed dict; ComfyUI's pose preprocessors
+    write this). Returns {'hand_l', 'hand_r': (21, 2) or None, 'hand_l_conf', 'hand_r_conf', 'face': {...} for
+    head_params or None, 'canvas': (w, h) or None}. Points with zero confidence are NaN. Coordinates are px,
+    or are scaled from 0..1 when the file stores normalised points (needs canvas_width/height)."""
+    if isinstance(src, dict):
+        J = src
+    elif isinstance(src, str) and src.lstrip().startswith(('{', '[')):
+        J = json.loads(src)
+    else:
+        with open(src) as fh:
+            J = json.load(fh)
+    if isinstance(J, list):        # ComfyUI saves a list of frames
+        J = J[0]
+    canvas = (J.get('canvas_width'), J.get('canvas_height'))
+    canvas = canvas if all(canvas) else None
+    pp = J.get('people', [])
+    if len(pp) <= person:
+        return {'hand_l': None, 'hand_r': None, 'face': None, 'canvas': canvas}
+    p = pp[person]
+
+    def pts(key, n):
+        a = p.get(key)
+        if not a:
+            return None, None
+        a = np.asarray(a, float).reshape(-1, 3)[:n]
+        xy, cf = a[:, :2].copy(), a[:, 2]
+        if canvas and np.nanmax(xy) <= 1.5:
+            xy *= canvas
+        xy[cf <= 0] = np.nan
+        return xy, cf
+
+    hl, cl = pts('hand_left_keypoints_2d', 21)
+    hr, cr = pts('hand_right_keypoints_2d', 21)
+    fc, _ = pts('face_keypoints_2d', 70)
+    face = {'points': fc, 'scheme': 'openpose'} if fc is not None and not np.isnan(fc[[30, 8, 36, 45]]).any() else None
+    return {'hand_l': hl, 'hand_r': hr, 'hand_l_conf': cl, 'hand_r_conf': cr, 'face': face, 'canvas': canvas}
+
+
+def place(points, centre, size, angle=0.0, mirror=False):
+    """Move a hand (21 points) onto the sheet: the hand's largest side becomes `size` px, its box centre goes to `centre`, turned by
+    `angle` degrees (clockwise on the page), mirrored left-right first when `mirror` (a left hand from a right)."""
+    P = np.asarray(points, float).copy()
+    if mirror:
+        P[:, 0] = -P[:, 0]
+    lo, hi = np.nanmin(P, 0), np.nanmax(P, 0)
+    P = (P - (lo + hi) / 2) * (size / max((hi - lo).max(), 1e-6))
+    a = np.deg2rad(angle)
+    R = np.array([[np.cos(a), -np.sin(a)], [np.sin(a), np.cos(a)]])
+    return P @ R.T + np.asarray(centre, float)
+
+
+def curl(points, depth=None, curls=None, palm='toward'):
+    """Bend fingers of a hand pose in 3D and give back the new 2D joints and depth, for poses you have no picture
+    of: start from any hand you have (an open palm is easiest) and close it.
+
+    points -- (21, 2) joints; depth -- (21,) as detect_hand gives it (smaller = nearer), default flat (0).
+    curls  -- {'index': (knuckle, middle joint, end joint) degrees, ...}; a single number bends all three
+              joints by that much. Positive bends the finger toward the palm side; the thumb's first angle is
+              at its base (joint 1) and it folds across the palm toward the little finger.
+    palm   -- 'toward' when the palm faces the viewer (bent fingers come toward us), 'away' for the back of
+              the hand (bent fingers go behind it).
+    Returns (points, depth)."""
+    P = np.asarray(points, float)
+    z = -(np.zeros(21) if depth is None else np.asarray(depth, float))     # +z toward the viewer
+    X = np.column_stack([P, z])
+    n = np.cross(X[5] - X[0], X[17] - X[0])
+    n = n / max(np.linalg.norm(n), 1e-9)
+    if (n[2] < 0) == (palm == 'toward'):
+        n = -n
+    if abs(n[2]) < 1e-6:
+        n = np.array([0, 0, 1.0 if palm == 'toward' else -1.0])
+    for f, ang in (curls or {}).items():
+        idx = FINGERS[f]
+        angs = (ang,) * 3 if np.isscalar(ang) else tuple(ang)
+        for j, a in zip(idx[:3], angs):
+            k = list(idx).index(j)
+            d = X[idx[k + 1]] - X[j]
+            d = d / max(np.linalg.norm(d), 1e-9)
+            # the thumb folds across the palm (toward the little finger's knuckle) as much as forward
+            if f == 'thumb':
+                acr = X[17] - X[j]
+                acr = acr - d * np.dot(acr, d)
+                acr = acr / max(np.linalg.norm(acr), 1e-9)
+                tgt = 0.6 * n + 0.8 * acr
+            else:
+                tgt = n
+            ax = np.cross(d, tgt)
+            if np.linalg.norm(ax) < 1e-9:
+                continue
+            ax = ax / np.linalg.norm(ax)
+            t = np.deg2rad(a)
+            for m in idx[k + 1:]:
+                v = X[m] - X[j]
+                X[m] = X[j] + v * np.cos(t) + np.cross(ax, v) * np.sin(t) + ax * np.dot(ax, v) * (1 - np.cos(t))
+    return X[:, :2].copy(), -X[:, 2]
+
+
+def save(path, hand=None, head=None, **extra):
+    """Write poses as JSON you can edit by hand: hand points as [[x, y], ...] in joint order."""
+    def plain(v):
+        if isinstance(v, np.ndarray):
+            return np.round(v, 2).tolist()
+        if isinstance(v, dict):
+            return {k: plain(x) for k, x in v.items()}
+        if isinstance(v, (list, tuple)):
+            return [plain(x) for x in v]
+        return float(v) if isinstance(v, np.floating) else v
+    out = {k: plain(v) for k, v in dict(extra, hand=hand, head=head).items() if v is not None}
+    with open(path, 'w') as fh:
+        json.dump(out, fh, indent=1)
+
+
+def load(path):
+    """Read a save()d pose; point lists come back as arrays."""
+    with open(path) as fh:
+        J = json.load(fh)
+    for k, v in J.items():
+        if isinstance(v, dict):
+            J[k] = {kk: (np.asarray(vv, float) if kk in ('points', 'depth') else vv) for kk, vv in v.items()}
+    return J
+
+
+def overlay(img, hand=None, head=None, path=None, colour=(0, 110, 255)):
+    """Draw detected hand joints and the engine head built from head_params over the picture (for checking)."""
+    from PIL import ImageDraw
+    im = _image(img).copy()
+    dr = ImageDraw.Draw(im)
+    w = max(2, im.width // 500)
+    for hd in ([] if hand is None else hand if isinstance(hand, list) else [hand]):
+        P = np.asarray(hd['points'] if isinstance(hd, dict) else hd, float)
+        for a, b in HAND_EDGES:
+            if not np.isnan(P[[a, b]]).any():
+                dr.line([tuple(P[a]), tuple(P[b])], fill=colour, width=w)
+        for i, p in enumerate(P):
+            if not np.isnan(p).any():
+                dr.ellipse([p[0] - 2 * w, p[1] - 2 * w, p[0] + 2 * w, p[1] + 2 * w],
+                           fill=(255, 40, 40) if i in (4, 8, 12, 16, 20) else (255, 160, 0))
+    for hp in ([] if head is None else head if isinstance(head, list) else [head]):
+        from . import sketch
+        h = sketch.head(None, hp['c'], hp['r'], turn=hp['turn'], tilt=hp['tilt'], nod=hp['nod'], draw=False)
+        c, r = h['cranium'] if 'cranium' in h else (hp['c'], hp['r'])
+        dr.ellipse([c[0] - r, c[1] - r, c[0] + r, c[1] + r], outline=colour, width=w)
+        dr.line([tuple(p) for p in h['jaw']], fill=colour, width=w)
+        if len(h['centre']) > 1:
+            dr.line([tuple(p) for p in h['centre']], fill=(0, 200, 120), width=w)
+        for k, pts in h['lines'].items():
+            if len(pts) > 1:
+                dr.line([tuple(p) for p in pts], fill=(0, 200, 120), width=max(1, w // 2))
+        for k in ('eye_l', 'eye_r', 'nose', 'chin'):
+            p = h[k]
+            dr.ellipse([p[0] - 2 * w, p[1] - 2 * w, p[0] + 2 * w, p[1] + 2 * w], fill=(255, 40, 40))
+    if path:
+        im.save(path)
+    return im
+
+
+def main(argv=None):
+    import argparse
+    ap = argparse.ArgumentParser(prog='python -m manga.pose', description=__doc__.split('\n')[0])
+    ap.add_argument('image')
+    ap.add_argument('--hand', action='store_true', help='find a hand')
+    ap.add_argument('--head', action='store_true', help='find a face and read its angles')
+    ap.add_argument('--box', type=float, nargs=4, metavar=('X0', 'Y0', 'X1', 'Y1'), help='search inside this box')
+    ap.add_argument('--out', help='overlay picture to check the result')
+    ap.add_argument('--json', help='write the pose here (edit it by hand if needed)')
+    a = ap.parse_args(argv)
+    if not (a.hand or a.head):
+        a.hand = a.head = True
+    hand = detect_hand(a.image, a.box) if a.hand else None
+    face = detect_head(a.image, a.box) if a.head else None
+    hp = head_params(face) if face else None
+    if a.hand:
+        print('hand:', 'none found' if hand is None else
+              f"{hand['side']} score {hand['score']:.2f} ({hand['hits']} of 9 tries)")
+    if a.head:
+        print('head:', 'none found' if hp is None else
+              ' '.join(f'{k} {v:.2f}' for k, v in hp.items() if k in ('turn', 'nod', 'tilt', 'r', 'fit')))
+    close()
+    if a.out:
+        overlay(a.image, hand, hp, a.out)
+    if a.json:
+        save(a.json, hand=hand, head=hp)
+
+
+if __name__ == '__main__':
+    main()

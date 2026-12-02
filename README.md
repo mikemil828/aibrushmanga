@@ -75,7 +75,9 @@ Every pull request merged into `main` gets a GitHub release (patch bump by defau
 
 - **Hair, head angles and hands (#16).** Michael's hair, head-angle and hand references in
   `manga/references/`; `manga.hair` (hair as flow: stipple steps, strands, white slivers); two new examples,
-  `head_angles` (six angles of one girl) and `hand_poses` (six hands).
+  `head_angles` (six angles of one girl) and `hand_poses` (six hands). `manga.pose` (hand joints and head angles
+  from a picture, marked points or DWPose JSON), `sketch.hand` and `manga.hand` (hand construction and ink), and
+  `examples/pose_construction` (one hand bent into new poses, heads read back as angles).
 - **Review and rules tooling.** `python -m manga.review` (one command per review round, numbered folders),
   `checks.outline_check` and `checks.moire_check`, `manga.strokes` (stroke count against a hand), `manga.manner`
   (`tools.manner`: measure a sample's line width, stroke length, direction and grey levels), `manga.flat` (a few flat
