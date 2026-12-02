@@ -931,22 +931,28 @@ def line_mask():
     in some direction (dots are 2 px, lines are long), minus the dense dark places, which are black areas."""
     thr = np.where((YY > 560) & (XX > 330) & (XX < 1525), 0.45, 0.36)    # street level: paler, thinner lines
     dark = nd.gaussian_filter(RAWL, 0.7) < thr       # round 8: a light blur joins lines the dot screen breaks
+    # round 9: lines are thin dark; the rims of wide dark patches (reflections, rain blobs) were outlined as drips
+    dark_thin = dark & ~((nd.gaussian_filter(dark.astype(np.float32), 2.5) > 0.55) & (YY > 560))   # street level only
     out = np.zeros_like(dark)
     for a in np.linspace(0, np.pi, 12, endpoint=False):
         k = np.zeros((15, 15), bool)
         for t in np.linspace(-7, 7, 60):
             k[int(round(7 + t * np.sin(a))), int(round(7 + t * np.cos(a)))] = True
-        out |= nd.binary_opening(dark, structure=k)
+        out |= nd.binary_opening(dark_thin, structure=k)
     dense = nd.gaussian_filter(dark.astype(np.float32), 3) > 0.8          # round 8: was 0.6, ate wall outlines
     # round 8: on the dark near buildings the traced lines are the reference's rain streaks, outlined into drips;
     # their edges come from the ruled lines instead
     nearb = ((XX < 335) & (YY > 590)) | ((XX > 1525) & (YY > 545))
     longl = np.zeros_like(dark)
+    # thin dark only: opening a wide dark patch keeps the whole patch, and its rim became the drip outlines
+    thin_dark = dark & nearb & ~(nd.gaussian_filter(dark.astype(np.float32), 2.5) > 0.5)
     for a in np.linspace(0, np.pi, 24, endpoint=False):
+        if abs(a - np.pi / 2) < np.radians(20):
+            continue          # round 9: near-vertical runs there are rain streaks; the walls' verticals are ruled
         k = np.zeros((33, 33), bool)
         for t in np.linspace(-16, 16, 130):
             k[int(round(16 + t * np.sin(a))), int(round(16 + t * np.cos(a)))] = True
-        longl |= nd.binary_opening(dark & nearb, structure=k)
+        longl |= nd.binary_opening(thin_dark, structure=k)
     # there only lines straight over 33 px stay (edges, rails, frames); the curved drips go
     return (out & ~dense & ~nearb) | (longl & ~(nd.gaussian_filter(dark.astype(np.float32), 3) > 0.9))
 
@@ -1008,7 +1014,7 @@ def draw(sh, parts=('base', 'sky', 'neon', 'ruled', 'cross', 'wires', 'furniture
         if 'neon' in parts:
             out['neon'] = neon(sh)
         if 'ruled' in parts and os.environ.get('LSRC') == 'manga':
-            out['inklines'] = inklines(sh)           # the redrawn reference's own lines, inked
+            out['inklines'] = 0 if os.environ.get('NOINK') else inklines(sh)   # the reference's own lines, inked
             # round 8: the long building edges ruled too; traced, the dot screen breaks them into stubs
             out['ruled'] = city.rule(sh, [s for s in segments() if np.hypot(s[2] - s[0], s[3] - s[1]) > 40],
                                      to_page=P, pen='g_pen', pressure=(0.4, 0.75), strength=(0.06, 0.25))

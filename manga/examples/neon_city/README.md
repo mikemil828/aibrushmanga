@@ -138,3 +138,12 @@ joins lines the dot screen breaks, threshold 0.36, weight 1.25, and the long bui
 On the near buildings only straight lines over 33 px are traced, so the reference's rain streaks no longer turn
 into outlined drips. Still weak: a few drips remain on the near left building, the reference's wall stipple has
 more texture than an even dot screen, glyphs only outlined.
+
+### v2 round 9 (2026-12-02)
+The drips came from the line pass: opening a wide dark patch with a line kernel keeps the whole patch, so the rims
+of the reference's rain streaks and reflections were traced as outlines. At street level (y > 560) only thin dark
+is traced now (a 2.5 px blur of the dark mask under 0.55), and on the near buildings near-vertical runs are left to
+the ruled edges. Above street level the line pass is as in round 8, which keeps the roof frame and railings.
+Removed the stray `panel_v1.py` copy (v1 is drawn by running without `LSRC`).
+Still weak: some shop-front detail at street level went with the drips, the wall stipple is an even dot screen,
+sign glyphs only outlined.
