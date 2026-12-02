@@ -10,6 +10,7 @@ before the next round instead of after it. Move a line to "Got it" when a refere
 | Rocks and stone | Smooth tone blob with no planes or cracks | A rock close-up with clear light and shade, and an inked rock if you have one | 2026-11-29 |
 | Small far signs and distant detail | Lost in glow or noise | A crop of the far signs at full size | 2026-11-29 |
 | Vehicles | Drawn as flat cutouts; planes only after several rounds | A car from three angles (front, side, three-quarter) | 2026-11-29 |
+| Hands without a reference | Hands can only be re-inked from a sheet; a new pose has no construction to draw from | Hand pose keypoints (DWPose/OpenPose hand from ComfyUI) on 20-30 hand images; a turnaround of one relaxed hand (palm, back, both sides, below); close-ups of a curled finger, fist knuckles and thumb in the published look; the poses needed most | 2026-12-02 |
 
 ## Got it
 
