@@ -103,3 +103,27 @@ def test_place_fits_size_and_mirrors():
     assert np.ptp(Q, 0).max() == pytest.approx(200)
     assert np.mean(Q, 0) == pytest.approx(np.array([100, 100]), abs=40)
     assert (Q[4, 0] - Q[20, 0]) * (OPEN[4, 0] - OPEN[20, 0]) < 0      # thumb swaps sides
+
+
+def test_hand_library_loads_and_places():
+    names = pose.hand_poses()
+    assert len(names) == 24 and 'thumbs_up' in names and 'point_at_viewer' not in names
+    for n in names:
+        h = pose.hand_pose(n)
+        assert h['points'].shape == (21, 2) and h['depth'].shape == (21,)
+        assert np.allclose(h['points'][0], 0) and abs(np.hypot(*h['points'][9]) - 100) < 1
+    h = pose.hand_pose('wave', centre=(500, 400), size=300)
+    lo, hi = h['points'].min(0), h['points'].max(0)
+    assert abs((hi - lo).max() - 300) < 1e-6 and np.allclose((lo + hi) / 2, (500, 400))
+    m = pose.hand_pose('wave', centre=(500, 400), size=300, mirror=True)
+    assert np.allclose(m['points'][:, 0] - 500, -(h['points'][:, 0] - 500))
+    with pytest.raises(KeyError):
+        pose.hand_pose('jazz_hands')
+
+
+def test_library_hand_builds_and_inks():
+    sh = Sheet(500, 500)
+    h = pose.hand_pose('fist_knuckles', centre=(250, 250), size=300)
+    b = sketch.hand(sh, h['points'], depth=h['depth'], width=0.9, seed=1)
+    sil = hand.ink(sh, b, seed=1)
+    assert sil.sum() > 0.1 * 300 * 300

@@ -73,6 +73,9 @@ All in `manga/examples/`, each with its own README:
 Every pull request merged into `main` gets a GitHub release (patch bump by default; label a PR `release:minor`,
 `release:major` or `release:skip` to change that). See [Releases](https://github.com/mikemil828/aibrushmanga/releases).
 
+- **Hand pose library.** 24 right-hand poses (relaxed views, fists, pointing, peace, OK, thumbs up, holding a pencil,
+  phone, cup or sword...) read from reference photos into `manga/pose_library/hands.json`; `pose.hand_pose('thumbs_up',
+  centre, size)` feeds `sketch.hand` directly. See `manga/examples/pose_library/library.png`.
 - **Hair, head angles and hands (#16).** Michael's hair, head-angle and hand references in
   `manga/references/`; `manga.hair` (hair as flow: stipple steps, strands, white slivers); two new examples,
   `head_angles` (six angles of one girl) and `hand_poses` (six hands). `manga.pose` (hand joints and head angles

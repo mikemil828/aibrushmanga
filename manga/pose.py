@@ -9,6 +9,9 @@ construction, and ink over the construction.
     pose.save('my_hand.json', hand=h)                   # fix points by hand in the JSON if the detector slipped
     sketch.hand(sh, pose.place(h['points'], centre=(600, 800), size=300))
 
+    h = pose.hand_pose('thumbs_up', centre=(600, 800), size=300)    # or one of 24 poses from the library
+    sketch.hand(sh, h['points'], depth=h['depth'])                  # (pose.hand_poses() lists them)
+
     f = pose.detect_head('face.jpg')                    # face landmarks -> angles
     p = pose.head_params(f)                             # {'c','r','turn','tilt','nod'} in the picture's px
     sketch.head(sh, (600, 500), 220, turn=p['turn'], tilt=p['tilt'], nod=p['nod'])
@@ -341,6 +344,46 @@ def place(points, centre, size, angle=0.0, mirror=False):
     a = np.deg2rad(angle)
     R = np.array([[np.cos(a), -np.sin(a)], [np.sin(a), np.cos(a)]])
     return P @ R.T + np.asarray(centre, float)
+
+
+_LIB = {}
+LIBRARY = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'pose_library')
+
+
+def hand_poses():
+    """Names of the poses in the hand pose library (manga/pose_library/hands.json): 24 right hands read from
+    reference photos (relaxed views, fists, pointing, gestures, holding things). See
+    manga/examples/pose_library/library.png for what each looks like."""
+    return list(_hand_lib())
+
+
+def _hand_lib():
+    if not _LIB:
+        with open(os.path.join(LIBRARY, 'hands.json')) as fh:
+            _LIB.update({k: v for k, v in json.load(fh).items() if not k.startswith('_')})
+    return _LIB
+
+
+def hand_pose(name, centre=None, size=None, angle=0.0, mirror=False):
+    """A pose from the hand library: {'points': (21, 2), 'depth': (21,), 'what', 'n', ...}, ready for
+    sketch.hand(sh, h['points'], depth=h['depth']). With `centre` and `size` it is placed on the sheet as
+    place() does (largest side `size` px, turned `angle` degrees clockwise); depth is scaled with it. `mirror`
+    gives the left hand. Without them it is in library units (wrist at 0, palm length 100). Bend it further
+    with curl()."""
+    lib = _hand_lib()
+    if name not in lib:
+        raise KeyError(f'no hand pose {name!r}; there are: {", ".join(lib)}')
+    e = dict(lib[name])
+    P, z = np.asarray(e['points'], float), np.asarray(e['depth'], float)
+    if centre is not None:
+        size = size or 300
+        lo, hi = P.min(0), P.max(0)
+        P = place(P, centre, size, angle, mirror)
+        z = z * size / max((hi - lo).max(), 1e-6)
+    elif mirror:
+        P = P * [-1, 1]
+    e.update(points=P, depth=z)
+    return e
 
 
 def curl(points, depth=None, curls=None, palm='toward'):
