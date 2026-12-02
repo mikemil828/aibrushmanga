@@ -6,6 +6,9 @@ Six hands (open palm, relaxed, peace sign, pointing, fist, holding a pencil), re
 
     python3 manga/examples/hand_poses/panel.py             # about 6 s
 
+Since round 6 it also reads `hand-poses-colour.png` (Michael's colour version, which lines up after a resize): the
+cast shadows' shapes and the pencil's wood come from its flat colours. `COLOUR=0` draws from the B&W sheet alone.
+
 What it shows: the reference's lines as pen strokes, each cast shadow as one stipple step with a smoothed hard
 edge, a dark band too wide for a pen line (the pencil's shaded side) turned into tone, rounded ruled frames.
 

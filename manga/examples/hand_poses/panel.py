@@ -38,6 +38,16 @@ FR = Frame((W, H), (RW, RH), (80, 80), S, lpi=LPI)
 L = ref
 Lf = nd.gaussian_filter(L, 0.7)
 KIND = os.environ.get('KIND', 'dot')
+# Michael's colour version of the same sheet (1920x1080, resized onto the B&W one): its flat skin-shadow colour
+# gives each cast shadow's exact shape, where the B&W stipple only gives a blurred grey
+COLOUR_REF = os.path.join(HERE, '..', '..', 'references', 'hand-poses-colour.png')
+USE_COLOUR = os.environ.get('COLOUR', '1') == '1' and os.path.exists(COLOUR_REF)
+if USE_COLOUR:
+    _c = np.asarray(Image.open(COLOUR_REF).convert('RGB').resize((RW, RH), Image.LANCZOS), np.float32) / 255
+    _mx, _mn = _c.max(2), _c.min(2)
+    CV = nd.gaussian_filter(_mx, 1.0)
+    CS = nd.gaussian_filter((_mx - _mn) / (_mx + 1e-6), 1.5)
+    PINK = nd.gaussian_filter(_c[..., 2] / (_c[..., 0] + 1e-6), 1.5)     # skin keeps its blue; the pencil's wood is orange
 
 # the six frame boxes (x0, y0, x1, y1; ref px): the bounding boxes of the reference's six big line components
 BOXES = [(75, 65, 645, 514), (674, 65, 1247, 514), (1276, 65, 1845, 514),
@@ -102,6 +112,19 @@ def zones():
     grey = keep[lab]
     # a shadow reaches the line that bounds it (no paper slit between tone and contour)
     grey |= nd.binary_dilation(grey, iterations=3) & nd.binary_dilation(lines, iterations=1) & inner
+    if USE_COLOUR:
+        # the shadow shapes from the colour sheet: skin darker and more saturated than the lit skin
+        sh_ = (CS > 0.19) & (CV < 0.94) & (PINK > 0.6) & inside_boxes(8) & ~nd.binary_dilation(lines, iterations=1)
+        sh_ = nd.binary_opening(sh_, iterations=2)
+        sh_ = nd.gaussian_filter(sh_.astype(np.float32), 1.5) > 0.5
+        lab, n = nd.label(sh_)
+        area = nd.sum(sh_, lab, np.arange(1, n + 1))
+        keep = np.zeros(n + 1, bool); keep[1:] = area >= 120
+        grey = keep[lab] & ~lines & ~band
+        # the pencil's wood (orange, not skin): its own tone, darker on the shaded side
+        wood = (CS > 0.3) & (PINK < 0.6) & (CV > 0.25) & inside_boxes(8) & ~lines
+        wood = nd.binary_opening(wood, iterations=1)
+        grey |= wood
     return lines, grey, band
 
 
@@ -111,6 +134,9 @@ def draw(sh):
     # shadows: one stipple step each, by value (the reference's cast shadows are two greys at most)
     Lg = nd.gaussian_filter(L, 3.0)
     lv = np.select([Lg < 0.7], [0.36], 0.2).astype(np.float32)
+    if USE_COLOUR:
+        lv = np.where(CV < 0.78, 0.36, 0.2).astype(np.float32)
+        lv = np.where((PINK < 0.6) & (CS > 0.3), np.where(CV < 0.7, 0.55, 0.3), lv).astype(np.float32)      # the deep shadow inside the fist, one step darker
     FR.lay(sh, grey, lv, kind=KIND)
     FR.lay(sh, band, np.full(L.shape, 0.7, np.float32), kind=KIND)
     print('shadows', round(time.time() - t0), 's')

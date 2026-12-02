@@ -199,6 +199,12 @@ def colour_hair():
     keep = np.zeros(n + 1, bool); keep[1:] = area > 6000
     h = nd.binary_fill_holes(keep[lab]) & ~nd.binary_opening(CV > 0.75, iterations=2)
     h &= ~eye_mask(1.08, top=0.7)
+    # but the ellipse's outer ends reach past the eye into the side locks: give those back, or the lock shows a
+    # white notch (dark there, and beyond the lash wing)
+    side = np.zeros((RH, RW), bool)
+    for cx, cy, rx, ry in EYES:
+        side |= (np.abs(XX - cx) > 0.92 * rx) & (np.abs(YY - cy) < ry * 1.1)
+    h |= side & eye_mask(1.08, top=0.7) & (CV < 0.3) & nd.binary_dilation(h, iterations=3)
     # the thin outer rim line beyond the sheen is not hair mass: kept, it broke the outline into dashes
     h = nd.binary_opening(h, iterations=2)
     # the hair's lit rim is a lighter blue in the colour sheet (a light stipple on the B&W one): it is hair too
