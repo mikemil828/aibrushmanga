@@ -370,7 +370,7 @@ def base(sh):
     global BLK
     lv, blk = level_map()
     BLK = blk
-    wk = os.environ.get('WALLKIND', 'dot')   # round 16: 'noise' tried, reads as TV static; kept for comparison
+    wk = os.environ.get('WALLKIND', 'stipple') if NOHAND else 'dot'   # round 17: blue-noise stipple ('noise' read as static)
     if wk == 'dot':
         lay(sh, np.ones((RH, RW), bool), lv)
     else:
@@ -379,7 +379,7 @@ def base(sh):
         walls = (build | fg) & ~signs & ~back & ~road
         lay(sh, ~walls, lv)
         lw = np.where(walls, lv, 0)
-        tone(sh, upm(walls), level=up(lw), lpi=LPI, kind='noise', grain_mm=float(os.environ.get('GRAIN', 0.12)))
+        tone(sh, upm(walls), level=up(lw), lpi=LPI, kind=wk, grain_mm=float(os.environ.get('GRAIN', 0.35)))
     sh.fill(upm(blk))
     return lv, blk
 

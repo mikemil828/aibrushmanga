@@ -83,7 +83,7 @@ def test_clip_keeps_ink_inside_the_panel():
 
 # ---------------------------------------------------------------- screentone
 
-@pytest.mark.parametrize('kind', ['dot', 'line', 'noise'])
+@pytest.mark.parametrize('kind', ['dot', 'line', 'noise', 'stipple'])
 @pytest.mark.parametrize('level', [0.15, 0.3, 0.6])
 def test_flat_tone_has_the_right_coverage(kind, level):
     sh = blank(600, 600)
@@ -210,3 +210,24 @@ def test_replay_at_double_scale_matches_when_shrunk(tmp_path):
     # blur both so the finer screen dots at x2 compare as the tone value, not dot for dot
     a, b = nd.gaussian_filter(live, 3), nd.gaussian_filter(small, 3)
     assert np.abs(a - b).mean() < 0.03
+
+
+def test_stipple_is_even_not_clumped():
+    """Blue noise: at a light level, the inked dots keep apart (no clumps like white noise)."""
+    sh = blank(600, 600)
+    tone(sh, np.ones((600, 600), bool), level=0.15, kind='stipple', seed=2)
+    lab, n = nd.label(sh.ink[50:550, 50:550] > 0.5)
+    sizes = nd.sum(np.ones_like(lab), lab, range(1, n + 1))
+    assert n > 200
+    assert np.percentile(sizes, 95) < 3 * np.median(sizes)          # few merged dots
+
+
+def test_stipple_replays_the_same_dots(tmp_path):
+    from manga import Sheet
+    from manga import replay
+    j = tmp_path / 'p.jsonl'
+    sh = Sheet(300, 200, px_per_mm=8.0, seed=1, journal=str(j))
+    tone(sh, np.ones((200, 300), bool), level=0.35, kind='stipple', seed=4)
+    sh.close()
+    r = replay.replay(str(j))
+    assert np.abs(r.ink - sh.ink).max() < 1e-5

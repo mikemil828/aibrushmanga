@@ -196,3 +196,13 @@ Fragment test for the walls: the reference's hand stipple vs the engine's dot sc
 0.05, 0.08, 0.12, 0.18). 'noise' is white noise: it clumps into white holes and reads as TV static at every grain,
 so the dot screen stays (`WALLKIND=noise` keeps the test). A real stipple would need an even, blue-noise dot tone
 in `manga.tone` (dots spaced apart, size by level). Project files: manga/city/v2r16/wall-tone-test.png.
+
+### v2 round 17 (2026-12-03)
+New engine tone `kind='stipple'` (manga/tone.py): one possible dot per cell of a jittered lattice fixed in mm, dots
+switched on in blue-noise order (void-and-cluster 32x32 rank tile), so any level is evenly spread without the
+clumps of 'noise'; past a mid level every dot is on and they grow until they merge. The level is mapped through a
+coverage curve measured once per spacing, so coverage equals the level (within 0.001). Replays exactly; with print
+snap it is thresholded to 1-bit. The city walls use it at 0.35 mm spacing (fragment test 0.25/0.30/0.35 in project
+files manga/city/v2r17/stipple-test.png). Sky, road and signs keep the dot screen.
+Still weak: the walls' floor bands and horizontal seams are thinner than the reference's, sign glyphs only outlined,
+the walkers' reflections faint.
