@@ -62,3 +62,10 @@ Round 5 (the heads):
   next to the hair and kept as paper.
 - The shouting samurai's near eye: its lower lid and pupil are drawn by hand. The traced lid broke up, and the
   pupil was lost.
+
+Round 6:
+- The shouting samurai's nose (turned away, nostrils showing) had filled in as a black blob; it is paper now, with
+  its outline and two nostrils drawn by hand.
+- The right pagoda's under-eave black gets a row of small paper rafter ends below the eave.
+- About the paper-share check (10% drawn against 18%): 5.5 of the 8 points are the night background's light
+  stipple, which keeps a light tone on purpose (paper point 0.94, Michael's choice). The rest is mostly the figures.

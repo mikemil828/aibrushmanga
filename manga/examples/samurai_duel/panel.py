@@ -154,6 +154,11 @@ DISCS = {n: r4.roof_discs(n) for n in r4.ROOFS}
 TILE_TONE = float(os.environ.get('TILE_TONE', 0.3))
 EYE_LOWER = [(504.5, 466), (508, 473), (514, 476.5), (521, 476.5)]
 EYE_PUPIL = (518.5, 470.5, 2.6)
+NOSE_FILL = [(539.5, 486.5), (553, 486), (548, 496), (541.5, 497.5)]
+NOSE_LINES = [([(539, 486.5), (546, 485.2), (552, 485.5)], 0.7),          # the bridge's underside
+              ([(539, 486.8), (538.6, 491.5), (541, 496.5), (545.5, 498.5)], 0.55)]   # the tip
+NOSTRILS = [(542.8, 491.3, 1.6), (547.0, 489.6, 1.1)]
+RAFTERS = {'right': dict(off=5.0, step=5.5, size=(1.6, 2.6))}     # the left eaves have their tile ends already
 TILE_P = float(os.environ.get('TILE_P', 0.6))
 SPARK_LINES = os.environ.get('SPARK_LINES', '1') == '1'
 
@@ -307,6 +312,15 @@ def draw(sh):
             sh.stroke(FR.pts(geom.catmull(np.array(EYE_LOWER, float), 8)), pen='maru', pressure=0.45, taper=(1.5, 1.5))
             ex, ey, er = EYE_PUPIL
             sh.fill(full(((XX - ex * S) ** 2 + (YY - ey * S) ** 2) <= (er * S) ** 2))
+            # round 6: his nose (turned away, its nostrils showing) had filled in as one black blob: paper with
+            # its outline and two nostrils drawn
+            _ni = Image.new('L', (PW, PH), 0)
+            ImageDraw.Draw(_ni).polygon([(x * S, y * S) for x, y in NOSE_FILL], fill=1)
+            sh.fill(full(np.asarray(_ni, bool)), mode='white')
+            for Q, pr_ in NOSE_LINES:
+                sh.stroke(FR.pts(geom.catmull(np.array(Q, float), 8)), pen='g_pen', pressure=pr_, taper=(1.0, 1.5))
+            for nx, ny, nr in NOSTRILS:
+                sh.fill(full(((XX - nx * S) ** 2 + (YY - ny * S) ** 2) <= (nr * S) ** 2))
         # 4a'. the speed arcs: a white streak with a thin line on each side, tapered at both ends
         with sh.part('effects'):
             for A in ARCS:
@@ -327,6 +341,13 @@ def draw(sh):
                 for x, y in C:
                     dm |= ((XX - x * S) ** 2 + (YY - y * S) ** 2) <= (r * S) ** 2
                 sh.fill(full(dm), mode='white')
+            # round 6: the rafter ends under each eave, small paper blocks in the black (the reference's under-eave
+            # detail, too fine for its value to keep)
+            _ri = Image.new('L', (PW, PH), 0); _rd = ImageDraw.Draw(_ri)
+            for n in RAFTERS:
+                for q in r4.rafter_ends(n, **RAFTERS[n]):
+                    _rd.polygon([(x * S, y * S) for x, y in q], fill=1)
+            sh.fill(full(np.asarray(_ri, bool) & BL), mode='white')
             for w_ in r4.WINDOWS:
                 for q, pr_ in ((w_['outer'], 0.6), (w_['inner'], 0.45)):
                     for k in range(4):              # one stroke per side: a closed stroke rounds the corners

@@ -155,3 +155,21 @@ def quad_mask(Q):
     im = Image.new('L', (PW, PH), 0)
     ImageDraw.Draw(im).polygon([(x * S, y * S) for x, y in Q], fill=1)
     return np.asarray(im, bool)
+
+
+def rafter_ends(name, off=4.0, step=5.0, size=(1.4, 2.2)):
+    """Round 6: the rafter ends under an eave, as small paper blocks in the black (ref px polygons), one every
+    step along the eave, set off below it."""
+    R = ROOFS[name]
+    E, de = _arc(R['eave'])
+    s = np.arange(step * 0.5, de[-1] - step * 0.3, step)
+    P = _at(E, de, s)
+    Tn = np.gradient(P, axis=0); Tn /= np.linalg.norm(Tn, axis=1, keepdims=True) + 1e-9
+    N = np.column_stack([-Tn[:, 1], Tn[:, 0]]); N *= np.sign(N[:, 1:2] + 1e-9)
+    w, h = size
+    out = []
+    for p, t, n in zip(P, Tn, N):
+        c = p + n * (off + h / 2)
+        out.append(np.array([c - t * w / 2 - n * h / 2, c + t * w / 2 - n * h / 2, c + t * w / 2 + n * h / 2,
+                             c - t * w / 2 + n * h / 2]))
+    return out
