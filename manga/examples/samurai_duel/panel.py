@@ -93,7 +93,12 @@ for x0, y0, x1, y1 in ((820, 140, 1184, 640), (0, 530, 190, 800)):
     PAGODA[int(y0 * S):int(y1 * S), int(x0 * S):int(x1 * S)] = True
 PAGODA &= pv(nd.gaussian_filter(V, 8)) < 0.45
 PAGODA_BLACK = float(os.environ.get('PAGODA_BLACK', 0.08))
+PAGODA_CAP = float(os.environ.get('PAGODA_CAP', 0.8))
 BL = np.where(PAGODA, nd.gaussian_filter(Lp, 1.5) < PAGODA_BLACK, BL)
+FLECKS = os.environ.get('FLECKS', '1') == '1'
+_fl = PAGODA & (nd.gaussian_filter(Lp, 0.8) > 0.55) & (nd.gaussian_filter(Lp, 5 * S) < 0.35)
+_fl = big(_fl, 6) & ~big(_fl, 160)
+FLECKZ = _fl
 # round 5: the hair. Blurred, its dark stipple between the strands turned into one black slab and its lit strands
 # into a grey tone. Now only the near-black strands are black (unblurred), the dark stipple stays a dark tone, and
 # the lit strands (the rim light across the white samurai's hair) are scraped to paper.
@@ -162,8 +167,10 @@ RAFTERS = {'right': dict(off=5.0, step=5.5, size=(1.6, 2.6))}     # the left eav
 LANTERN_EDGES = [
     ([(1098, 748), (1103, 722), (1118, 703), (1135, 700), (1150, 712), (1157, 735)], 0.45),   # the finial ball
     ([(1098, 762), (1150, 758)], 0.5), ([(1098, 762), (1098, 784)], 0.5),                    # the cap block
-    ([(1032, 838), (1060, 815), (1096, 788)], 0.6), ([(1096, 788), (1160, 784)], 0.5),       # the roof's slopes
-    ([(1032, 838), (1080, 832), (1130, 826), (1184, 826)], 0.6),                             # the roof's eave
+    ([(1100, 797), (1060, 822), (1030, 833), (995, 838), (989, 843)], 0.6),                 # the roof's sweep (round 8:
+    ([(1096, 788), (1160, 784)], 0.5),                                                       #  read again at 5x; it runs
+    ([(990, 846), (1040, 843), (1110, 838), (1184, 836)], 0.55),                             #  out to x 990)
+    ([(990, 846), (996, 862), (1050, 866)], 0.5),
     ([(1052, 866), (1184, 866)], 0.55), ([(1060, 878), (1184, 878)], 0.45),                  # the firebox's lid
     ([(1072, 880), (1072, 964)], 0.55), ([(1085, 880), (1085, 962)], 0.35),                  # its corner post
     ([(1070, 964), (1184, 962)], 0.55), ([(1062, 976), (1184, 974)], 0.45),                  # its sill
@@ -281,6 +288,9 @@ def draw(sh):
         _st = nd.gaussian_filter((STONEZ & ~nd.binary_dilation(_WOUT, iterations=int(2 * S))).astype(np.float32), 2 * S)
         lv = lv + _st * np.clip(lv * (STONE_K - 1) + STONE_ADD, 0, 0.6)
         lv = np.clip(lv, 0, 0.92)
+        # round 8: under the pagoda eaves the reference is a mottled near-black (dark stipple with light flecks),
+        # not solid: cap the tone there so the dots stay open, and the flecks show
+        lv = np.where(PAGODA & ~BL & ~BANDS, np.minimum(lv, PAGODA_CAP), lv)
         lv = lv * (1 - GLOW) * SPARK_EASE
         lv = np.where(WINZ, 0, lv)
         tone(sh, full((lv > 0.02) & ~BL), level=full(lv.astype(np.float32)), lpi=LPI)
@@ -291,6 +301,8 @@ def draw(sh):
         # 3. white strands and highlights scraped out of the dark
         gl = nd.gaussian_filter(GLINT.astype(np.float32), 0.8) > 0.35
         sh.fill(full(gl | SHINE | STRANDS), mode='white')
+        if FLECKS:      # round 8: the light flecks in the pagodas' dark (bracket ends, post edges)
+            sh.fill(full(FLECKZ), mode='white')
         # 3a. round 4: flower silhouettes in the crown, spark spikes and core
         sh.fill(full(FLOWERZ & ~STONEZ), mode='white')
         _si = Image.new('L', (PW, PH), 0); _sdr = ImageDraw.Draw(_si)

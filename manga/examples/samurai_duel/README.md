@@ -75,3 +75,9 @@ Round 7 (the lantern):
   lid, corner post and sill, and the platform. Before, it read as a soft blob.
 - Its stone is a shade darker than the value gives (inside a hand-read outline, the window frames left out). It
   read pale and glowing all over, and now only the panes are lit. Blossom flowers are kept off it.
+
+Round 8:
+- Under the pagoda eaves the tone is capped at 0.8 and the reference's small light flecks are scraped out, so the
+  dark is mottled the way the reference's is, not one flat black.
+- The lantern roof's sweep was read again at 5x. It runs out to x 990, and the round 7 line that cut across the
+  roof is gone.
