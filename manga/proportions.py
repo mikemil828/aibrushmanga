@@ -99,11 +99,12 @@ def fit_body(b, p=ANIME, hair_top=HAIR_TOP, lower_face=LOWER_FACE):
     jz.update({k: float(v[2]) for k, v in N.items()})
     # the head: its centre along the old neck-to-head direction, the chin neck_to_chin above the neck joint
     r = H / hu
+    # (on the page: the head's depth reading is rough, and a neck pointing at us would hide the neck)
     hc_old = np.r_[np.asarray(b['head_c'], float), Z.get('head', Z.get('neck', 0.0))]
-    u = hc_old - X['neck']
+    u = hc_old[:2] - X['neck'][:2]
     u = u / max(np.linalg.norm(u), 1e-6)
     chin = hu - hair_top
-    hc = N['neck'] + u * (p['neck_to_chin'] * H + chin * r)
+    hc = np.r_[N['neck'][:2] + u * (p['neck_to_chin'] * H + chin * r), N['neck'][2] + hc_old[2] - X['neck'][2]]
     out['head_c'] = hc[:2]
     out['head_r'] = r
     if 'head' in Z:

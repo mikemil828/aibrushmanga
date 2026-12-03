@@ -73,7 +73,7 @@ All in `manga/examples/`, each with its own README:
 Every pull request merged into `main` gets a GitHub release (patch bump by default; label a PR `release:minor`,
 `release:major` or `release:skip` to change that). See [Releases](https://github.com/mikemil828/aibrushmanga/releases).
 
-- **Body pose library.** 52 whole-body poses (standing from five sides, walking, running, jumping, sitting,
+- **Body pose library.** 53 whole-body poses (standing from five sides, walking, running, jumping, sitting,
   kneeling, lying, fighting and sword poses, carrying, body language, high and low cameras) read from Krea 2 reference
   photos by DWPose and MediaPipe into `manga/pose_library/bodies.json`, with depth and the head's angle;
   `sketch.body(sh, pose.body_pose('run_side', at=(500, 700), torso=180))` draws it as a turning mannequin (ribcage

@@ -61,3 +61,18 @@ Weak spots (round 3):
 - the hair's white strands still meet in a star near the crown;
 - blouse, collar and skirt are round 1's flat shapes; no fabric volume;
 - the hand and arms are still tubes and a cylinder hand.
+
+## Round 4: round 3 with a three-quarter wave pose (`draw_r4.py`)
+
+A new body pose, `wave_three_quarter` (library pose 53), read by DWPose from the generated full-length waving
+girl (examples/proportions, `full_34_wave`) with the waving arm's joints marked by hand (DWPose put both wrists on
+the raised hand). Body turned three-quarter, hand beside the face, the far arm out at the hip with a relaxed hand.
+`proportions.fit_body` now places the head in the picture plane (the pose's head direction is mostly depth, which
+sat the head on the shoulders). `python3 draw_r4.py` writes `page-r4.png`.
+
+Weak spots (round 4):
+- the raised arm's sleeve makes a bump where the upper arm meets the shoulder;
+- the far hand is splayed and claw-like (the library hand, mirrored, not drawn for a hanging arm);
+- the eyes look to the viewer's right while the face turns left;
+- blouse, collar and skirt are still round 1's flat shapes; no fabric volume or folds;
+- arms are still tubes, the near hand still a cylinder hand.

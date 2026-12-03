@@ -17,7 +17,7 @@ construction, and ink over the construction.
     p = pose.head_params(f)                             # {'c','r','turn','tilt','nod'} in the picture's px
     sketch.head(sh, (600, 500), 220, turn=p['turn'], tilt=p['tilt'], nod=p['nod'])
 
-    b = pose.body_pose('run_side', at=(600, 900), torso=200)    # one of 52 whole-body poses (pose.body_poses())
+    b = pose.body_pose('run_side', at=(600, 900), torso=200)    # one of 53 whole-body poses (pose.body_poses())
     sketch.body(sh, b)                                           # 3D figure and head in one depth order
 
 Detection uses MediaPipe (optional: pip install mediapipe; the model files are downloaded on first use into
@@ -469,7 +469,7 @@ def head_pose(name, mirror=False):
 
 
 def body_poses():
-    """Names of the poses in the body pose library (manga/pose_library/bodies.json): 52 whole-body poses read
+    """Names of the poses in the body pose library (manga/pose_library/bodies.json): 53 whole-body poses read
     from reference photos (standing from five sides, walking, running, jumping, sitting, kneeling, lying,
     fighting and sword poses, reaching and carrying, body language, high and low cameras). See
     manga/examples/pose_library/bodies.png for what each looks like."""

@@ -182,7 +182,7 @@ def test_steep_nod_outline_has_no_spikes(turn, nod):
 
 def test_body_library_poses():
     names = pose.body_poses()
-    assert len(names) == 52 and 'run_side' in names and 'stand_back' in names
+    assert len(names) == 53 and 'run_side' in names and 'stand_back' in names
     for n in names:
         b = pose.body_pose(n)
         assert {'neck', 'chest', 'pelvis', 'l_hand', 'r_foot'} <= set(b['joints'])
