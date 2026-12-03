@@ -88,8 +88,14 @@ def strokes(mask, width=3.0, light=(-0.6, -0.8), vis=None, step=3.0, corner=50.0
     gap_len = gap_len or 6.0 * width
     scale = scale or 40.0 * width
     out = []
-    rings = polys if polys is not None else geom.outlines(nd.gaussian_filter(m.astype(np.float32), sigma), 0.5,
-                                                            min_len=30)
+    if polys is not None:
+        rings = polys
+    else:
+        # pad with empty paper first: a shape running off the sheet would give an open iso-line, and closing it
+        # draws a straight chord across the figure; padded, the ring closes along the sheet's edge (outside the
+        # panel) instead
+        f = np.pad(nd.gaussian_filter(m.astype(np.float32), sigma), 2)
+        rings = [r - 2.0 for r in geom.outlines(f, 0.5, min_len=30)]
     for c in rings:
         P = _resample_closed(np.asarray(c, float), step)
         n = len(P)
