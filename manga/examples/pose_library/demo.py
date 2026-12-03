@@ -1,11 +1,14 @@
-"""Every pose in the hand and head libraries, as sheets to pick a pose from by eye.
+"""Every pose in the hand, head and body libraries, as sheets to pick a pose from by eye.
 
-    python3 manga/examples/pose_library/demo.py        # about 30 s, writes library.png and heads.png here
+    python3 manga/examples/pose_library/demo.py        # about 40 s, writes library.png, heads.png, bodies.png here
 
 library.png: each hand built by sketch.hand (pencil) and inked by hand.ink; the name under it is what
 pose.hand_pose() takes. heads.png: each head built by sketch.head (pencil construction); the name is what
-pose.head_pose() takes, with its turn, nod and tilt (* = some set by eye, see 'by_eye').
+pose.head_pose() takes, with its turn, nod and tilt (* = some set by eye, see 'by_eye'). bodies.png: each body
+built in 3D by sketch.body (the figure and its head in one depth order; an oval head for the back views), all at the same body size;
+the name is what pose.body_pose() takes.
 """
+import numpy as np
 import os
 import sys
 
@@ -35,6 +38,31 @@ def heads():
     sh.png(os.path.join(HERE, 'heads.png'), sketch=True)
 
 
+def bodies():
+    names = pose.body_poses()
+    cols, cell, cell_h = 9, 250, 360
+    rows = (len(names) + cols - 1) // cols
+    boxes = {}
+    for name in names:
+        b = pose.body_pose(name)
+        P = np.array(list(b['points'].values()) + [b['head_c'] - b['head_r'], b['head_c'] + b['head_r']]
+                     + [v[:2] for v in (b['feet'] or {}).values()])
+        boxes[name] = (P.min(0), P.max(0))
+    # one body size for all: the largest that fits every pose in its cell
+    torso = 100 * min(min((cell - 30) / (hi - lo)[0], (cell_h - 80) / (hi - lo)[1]) for lo, hi in boxes.values())
+    sh = Sheet(cols * cell, rows * cell_h)
+    for i, name in enumerate(names):
+        lo, hi = boxes[name]
+        cx, cy = (i % cols) * cell + cell // 2, (i // cols) * cell_h + (cell_h - 60) // 2 + 10
+        at = np.array([cx, cy]) - (lo + hi) / 2 * torso / 100
+        b = pose.body_pose(name, at=at, torso=torso)
+        sketch.body(sh, b, seed=i)
+        x0 = cx - cell // 2 + 10
+        effects.caption(sh, (x0, (i // cols + 1) * cell_h - 42), f"B{b['n']:02d} {name}", size_mm=2.2, box=False,
+                        bold=False)
+    sh.png(os.path.join(HERE, 'bodies.png'), sketch=True)
+
+
 def main():
     names = pose.hand_poses()
     rows = (len(names) + COLS - 1) // COLS
@@ -52,3 +80,4 @@ def main():
 if __name__ == '__main__':
     main()
     heads()
+    bodies()

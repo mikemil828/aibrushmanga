@@ -1,4 +1,5 @@
-"""Pose from a picture: hand joints and head angles, to feed the pencil construction (sketch.hand, sketch.head).
+"""Pose from a picture: hand joints, head angles and body joints, to feed the pencil construction (sketch.hand,
+sketch.head, sketch.figure).
 
 The point is to draw a hand or a head in a pose you have no drawing of: get the pose from anything that has it
 (a photo of your own hand, a 3D doll, a DWPose/OpenPose run in ComfyUI, a rough doodle), turn it into a pencil
@@ -16,9 +17,12 @@ construction, and ink over the construction.
     p = pose.head_params(f)                             # {'c','r','turn','tilt','nod'} in the picture's px
     sketch.head(sh, (600, 500), 220, turn=p['turn'], tilt=p['tilt'], nod=p['nod'])
 
-Detection uses MediaPipe (optional: pip install mediapipe; the two small model files are downloaded on first
-use into ~/.cache/aibrushmanga, or set MANGA_POSE_MODELS to a folder holding hand_landmarker.task and
-face_landmarker.task). It is trained on photos, so on drawings it is hit and miss: it is run on several crops
+    b = pose.body_pose('run_side', at=(600, 900), torso=200)    # one of 52 whole-body poses (pose.body_poses())
+    sketch.body(sh, b)                                           # 3D figure and head in one depth order
+
+Detection uses MediaPipe (optional: pip install mediapipe; the model files are downloaded on first use into
+~/.cache/aibrushmanga, or set MANGA_POSE_MODELS to a folder holding hand_landmarker.task, face_landmarker.task
+and, for detect_body, pose_landmarker_heavy.task). It is trained on photos, so on drawings it is hit and miss: it is run on several crops
 and sizes and the most confident result is kept, but always look at the overlay (python -m manga.pose ... --out)
 and correct the JSON when it is wrong. Poses from OpenPose/DWPose JSON (ComfyUI's pose preprocessors can save it)
 are read with from_openpose() and need no detector at all.
@@ -52,7 +56,17 @@ MODELS = {
                                      'hand_landmarker/float16/latest/hand_landmarker.task'),
     'face': ('face_landmarker.task', 'https://storage.googleapis.com/mediapipe-models/face_landmarker/'
                                      'face_landmarker/float16/latest/face_landmarker.task'),
+    'body': ('pose_landmarker_heavy.task', 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/'
+                                           'pose_landmarker_heavy/float16/latest/pose_landmarker_heavy.task'),
 }
+
+# OpenPose / DWPose body order (18 points); l_ and r_ are the person's own left and right
+BODY = ('nose', 'neck', 'r_shoulder', 'r_elbow', 'r_wrist', 'l_shoulder', 'l_elbow', 'l_wrist', 'r_hip', 'r_knee',
+        'r_ankle', 'l_hip', 'l_knee', 'l_ankle', 'r_eye', 'l_eye', 'r_ear', 'l_ear')
+BODY_EDGES = [(1, 2), (2, 3), (3, 4), (1, 5), (5, 6), (6, 7), (1, 8), (8, 9), (9, 10), (1, 11), (11, 12), (12, 13),
+              (1, 0), (0, 14), (14, 16), (0, 15), (15, 17)]
+# MediaPipe Pose landmark for each BODY point (the neck is the shoulders' midpoint)
+_MP_BODY = (0, None, 12, 14, 16, 11, 13, 15, 24, 26, 28, 23, 25, 27, 5, 2, 8, 7)
 _DET = {}
 
 
@@ -79,6 +93,10 @@ def _detector(kind):
             _DET[kind] = vision.HandLandmarker.create_from_options(vision.HandLandmarkerOptions(
                 base_options=base, num_hands=1, min_hand_detection_confidence=0.05,
                 min_hand_presence_confidence=0.05, min_tracking_confidence=0.05))
+        elif kind == 'body':
+            _DET[kind] = vision.PoseLandmarker.create_from_options(vision.PoseLandmarkerOptions(
+                base_options=base, num_poses=1, min_pose_detection_confidence=0.2,
+                min_pose_presence_confidence=0.2))
         else:
             _DET[kind] = vision.FaceLandmarker.create_from_options(vision.FaceLandmarkerOptions(
                 base_options=base, num_faces=1, min_face_detection_confidence=0.05,
@@ -175,6 +193,35 @@ def detect_head(img, box=None):
     med = np.median(feats, 0)
     k = int(np.argmin(np.abs(feats - med).sum(1)))
     return {'points': found[k], 'scheme': 'mediapipe', 'score': len(found) / n}
+
+
+def detect_body(img):
+    """Find one person's body in `img` with MediaPipe Pose. Returns {'points': (18, 2) px in BODY order (the
+    same order as OpenPose/DWPose), 'depth': (18,) px, negative = nearer the camera (from MediaPipe's 3D
+    world points, hip midpoint at 0, scaled to px by the shoulder-to-hip length), 'visible': (18,) 0..1,
+    'feet': {'l_heel', 'r_heel', 'l_toe', 'r_toe'} px, 'feet_depth' (same names), 'world': (18, 3) and 'world_feet': MediaPipe's 3D points in metres, hip midpoint
+    at 0} or None. The picture should show the whole body."""
+    import mediapipe as mp
+    im = _image(img)
+    r = _detector('body').detect(mp.Image(image_format=mp.ImageFormat.SRGB, data=np.ascontiguousarray(im)))
+    if not r.pose_landmarks:
+        return None
+    lm, wl = r.pose_landmarks[0], r.pose_world_landmarks[0]
+    xy = np.array([(p.x * im.width, p.y * im.height) for p in lm])
+    W = np.array([(p.x, p.y, p.z) for p in wl])
+    vis = np.array([p.visibility for p in lm])
+
+    def take(a, neck):
+        return np.array([neck if i is None else a[i] for i in _MP_BODY])
+    pts = take(xy, (xy[11] + xy[12]) / 2)
+    world = take(W, (W[11] + W[12]) / 2)
+    # world metres -> px: shoulder midpoint to hip midpoint, in 2D px and in 3D metres
+    k = (np.linalg.norm((xy[11] + xy[12] - xy[23] - xy[24]) / 2) /
+         max(np.linalg.norm((W[11] + W[12] - W[23] - W[24]) / 2), 1e-6))
+    fi = {'l_heel': 29, 'r_heel': 30, 'l_toe': 31, 'r_toe': 32}
+    return {'points': pts, 'depth': world[:, 2] * k, 'world': world, 'visible': take(vis, min(vis[11], vis[12])),
+            'feet': {n: xy[i] for n, i in fi.items()}, 'feet_depth': {n: float(W[i, 2] * k) for n, i in fi.items()},
+            'world_feet': {n: W[i] for n, i in fi.items()}}
 
 
 def _face_feats(pts, scheme):
@@ -296,8 +343,8 @@ def head_params(face=None, *, eye_l=None, eye_r=None, nose=None, chin=None, sche
 
 def from_openpose(src, person=0):
     """Read an OpenPose / DWPose JSON (a path, a JSON string or the parsed dict; ComfyUI's pose preprocessors
-    write this). Returns {'hand_l', 'hand_r': (21, 2) or None, 'hand_l_conf', 'hand_r_conf', 'face': {...} for
-    head_params or None, 'canvas': (w, h) or None}. Points with zero confidence are NaN. Coordinates are px,
+    write this). Returns {'body': (18, 2) in BODY order or None, 'hand_l', 'hand_r': (21, 2) or None,
+    'hand_l_conf', 'hand_r_conf', 'face': {...} for head_params or None, 'canvas': (w, h) or None}. Points with zero confidence are NaN. Coordinates are px,
     or are scaled from 0..1 when the file stores normalised points (needs canvas_width/height)."""
     if isinstance(src, dict):
         J = src
@@ -312,7 +359,7 @@ def from_openpose(src, person=0):
     canvas = canvas if all(canvas) else None
     pp = J.get('people', [])
     if len(pp) <= person:
-        return {'hand_l': None, 'hand_r': None, 'face': None, 'canvas': canvas}
+        return {'body': None, 'hand_l': None, 'hand_r': None, 'face': None, 'canvas': canvas}
     p = pp[person]
 
     def pts(key, n):
@@ -326,11 +373,12 @@ def from_openpose(src, person=0):
         xy[cf <= 0] = np.nan
         return xy, cf
 
+    body, _ = pts('pose_keypoints_2d', 18)
     hl, cl = pts('hand_left_keypoints_2d', 21)
     hr, cr = pts('hand_right_keypoints_2d', 21)
     fc, _ = pts('face_keypoints_2d', 70)
     face = {'points': fc, 'scheme': 'openpose'} if fc is not None and not np.isnan(fc[[30, 8, 36, 45]]).any() else None
-    return {'hand_l': hl, 'hand_r': hr, 'hand_l_conf': cl, 'hand_r_conf': cr, 'face': face, 'canvas': canvas}
+    return {'body': body, 'hand_l': hl, 'hand_r': hr, 'hand_l_conf': cl, 'hand_r_conf': cr, 'face': face, 'canvas': canvas}
 
 
 def place(points, centre, size, angle=0.0, mirror=False):
@@ -357,11 +405,12 @@ def hand_poses():
     return list(_hand_lib())
 
 
-def _lib(kind):
+def _lib(kind, meta=False):
     if kind not in _LIB:
         with open(os.path.join(LIBRARY, kind + '.json')) as fh:
-            _LIB[kind] = {k: v for k, v in json.load(fh).items() if not k.startswith('_')}
-    return _LIB[kind]
+            J = json.load(fh)
+        _LIB[kind] = ({k: v for k, v in J.items() if not k.startswith('_')}, {k: v for k, v in J.items() if k.startswith('_')})
+    return _LIB[kind][1 if meta else 0]
 
 
 def _hand_lib():
@@ -416,6 +465,121 @@ def head_pose(name, mirror=False):
         pts = {'eye_l': pts['eye_r'] * [-1, 1], 'eye_r': pts['eye_l'] * [-1, 1], 'nose': pts['nose'] * [-1, 1],
                'chin': pts['chin'] * [-1, 1]}
     e.update(turn=turn, tilt=tilt, points=pts, head={'turn': turn, 'nod': e['nod'], 'tilt': tilt})
+    return e
+
+
+def body_poses():
+    """Names of the poses in the body pose library (manga/pose_library/bodies.json): 52 whole-body poses read
+    from reference photos (standing from five sides, walking, running, jumping, sitting, kneeling, lying,
+    fighting and sword poses, reaching and carrying, body language, high and low cameras). See
+    manga/examples/pose_library/bodies.png for what each looks like."""
+    return list(_lib('bodies'))
+
+
+_FIGURE = {'nose': 'nose', 'neck': 'neck', 'l_shoulder': 'l_shoulder', 'l_elbow': 'l_elbow', 'l_wrist': 'l_hand',
+           'r_shoulder': 'r_shoulder', 'r_elbow': 'r_elbow', 'r_wrist': 'r_hand', 'l_hip': 'l_hip',
+           'l_knee': 'l_knee', 'l_ankle': 'l_foot', 'r_hip': 'r_hip', 'r_knee': 'r_knee', 'r_ankle': 'r_foot'}
+
+
+def _lift(P, mz, L):
+    """Depth for a body's joints (library units, BODY order; NaN where missing). Each bone keeps its front-view
+    length (L): how short it looks on the page says how far it points toward or away from us, and MediaPipe's
+    depth (mz) says which way. For a limb the amount is the mean of the two readings: the bone's shortening
+    (ignoring the last 5%, which a small error in the photo's scale would turn into a large tilt) and MediaPipe's
+    own depth (capped at what the bone's length allows). The trunk (the spine and the shoulder and hip lines)
+    takes MediaPipe's depth alone, capped the same way: it is read from four points, steady enough to keep a
+    slight lean. Returns {joint name: z} with the pelvis at 0."""
+    i = {n: k for k, n in enumerate(BODY)}
+
+    def dz(a2, b2, za, zb, length, trunk=False):
+        d = float(np.linalg.norm(b2 - a2))
+        full = float(np.sqrt(max(length ** 2 - d ** 2, 0.0)))           # the most this bone can point at us
+        m = zb - za
+        if trunk:                  # the trunk: MediaPipe's own depth, read from four points, capped by the length
+            return float(np.clip(m, -full, full))
+        r = d / max(length, 1e-6)
+        dead = length * float(np.sqrt(max(1 - (r / 0.95) ** 2, 0.0)))  # ignores the last 5%: scale noise
+        return float(np.sign(m)) * 0.5 * (dead + min(abs(m), full))
+
+    Z = {'pelvis': 0.0}
+    pel = (P[i['l_hip']] + P[i['r_hip']]) / 2
+    mpel = (mz[i['l_hip']] + mz[i['r_hip']]) / 2
+    for a, b, centre, mc, half in (('l_hip', 'r_hip', pel, mpel, L['hips']),):
+        h = dz(P[i[b]], P[i[a]], mz[i[b]], mz[i[a]], 2 * half, trunk=True) / 2
+        Z[a], Z[b] = h, -h
+    Z['neck'] = dz(pel, P[i['neck']], mpel, mz[i['neck']], L['torso'], trunk=True)
+    h = dz(P[i['r_shoulder']], P[i['l_shoulder']], mz[i['r_shoulder']], mz[i['l_shoulder']],
+           2 * L['shoulders'], trunk=True) / 2
+    Z['l_shoulder'], Z['r_shoulder'] = Z['neck'] + h, Z['neck'] - h
+    for sd in 'lr':
+        for a, b, key in ((f'{sd}_shoulder', f'{sd}_elbow', 'upper_arm'), (f'{sd}_elbow', f'{sd}_wrist', 'forearm'),
+                          (f'{sd}_hip', f'{sd}_knee', 'thigh'), (f'{sd}_knee', f'{sd}_ankle', 'shin')):
+            if a in Z and not np.isnan(P[[i[a], i[b]]]).any():
+                Z[b] = Z[a] + dz(P[i[a]], P[i[b]], mz[i[a]], mz[i[b]], L[key])
+    Z['head'] = Z['neck'] + 0.4 * float(mz[i['nose']] - mz[i['neck']])
+    return Z
+
+
+def body_pose(name, at=None, torso=None, mirror=False):
+    """A pose from the body library, ready for the pencil construction:
+
+        b = pose.body_pose('run_side', at=(500, 700), torso=180)    # pelvis at (500, 700), neck 180 px above it
+        sketch.body(sh, b)                                           # figure and head in one depth order
+        # or by hand: sketch.figure(sh, b['joints'], b['head_r'], depth=b['joint_z'], feet=b['feet']) and,
+        # unless b['head'] is None (the back views), sketch.head(sh, b['head_c'], b['head_r'], **b['head'])
+
+    Returns {'joints': {'neck', 'chest', 'pelvis', 'l_shoulder', 'l_elbow', 'l_hand', 'l_hip', 'l_knee',
+    'l_foot', 'r_...'} as sketch.figure takes them, 'points': {BODY name: (x, y)} (also the eyes, ears and
+    nose), 'depth': {BODY name: z} (negative = nearer the viewer, read by MediaPipe), 'head_c', 'head_r' (the
+    head ball), 'head': {'turn', 'nod', 'tilt'} for sketch.head or None, 'joint_z': depth of each joint (and
+    'head') with every bone at its true length, for sketch.figure's depth=, 'feet': {'l_heel', 'l_toe', 'r_heel',
+    'r_toe': (x, y, z)} or None, 'what', 'n', 'agree', 'by_hand'}. l_ and
+    r_ are her own left and right. Without `at` and `torso` it is in library units: pelvis at (0, 0), 100 units
+    from pelvis to neck in the front view. Side views face the left of the page and turns go toward the
+    viewer's right, as photographed; `mirror` flips the pose left-right (her left and right swap too, as in a
+    mirror, and the head turns the other way)."""
+    lib = _lib('bodies')
+    if name not in lib:
+        raise KeyError(f'no body pose {name!r}; there are: {", ".join(lib)}')
+    e = dict(lib[name])
+    P = np.asarray(e['points'], float)
+    z = np.asarray(e['depth'], float)
+    Z = _lift(P, z, _lib('bodies', meta=True)['_lengths'])
+    feet = {n: np.asarray(v, float) for n, v in e['feet'].items()} if e.get('feet') else None
+    if feet:      # the feet's depth, relative to the lifted ankle
+        for n in feet:
+            a = BODY.index(n[:2] + 'ankle')
+            if n[:2] + 'ankle' in Z:
+                feet[n][2] = Z[n[:2] + 'ankle'] + feet[n][2] - z[a]
+    hc = np.asarray(e['head_c'], float)
+    head = dict(e['head']) if e['head'] else None
+    names = list(BODY)
+    swap = lambda n: n[:2].replace('l_', 'R').replace('r_', 'l_').replace('R', 'r_') + n[2:] if n[:2] in ('l_', 'r_') \
+        else n
+    if mirror:
+        P, hc = P * [-1, 1], hc * [-1, 1]
+        names = [swap(n) for n in names]
+        Z = {swap(n): v for n, v in Z.items()}
+        if feet:
+            feet = {swap(n): v * [-1, 1, 1] for n, v in feet.items()}
+        if head:
+            head['turn'], head['tilt'] = -head['turn'], -head['tilt']
+    k = 1.0 if torso is None else torso / 100.0
+    o = np.zeros(2) if at is None else np.asarray(at, float)
+    P, z, hc = P * k + o, z * k, hc * k + o
+    pts = {n: P[i] for i, n in enumerate(names) if not np.isnan(P[i]).any()}
+    J = {_FIGURE[n]: p for n, p in pts.items() if n in _FIGURE and n != 'nose'}
+    if 'l_hip' in pts and 'r_hip' in pts:
+        J['pelvis'] = (pts['l_hip'] + pts['r_hip']) / 2
+        if 'neck' in J:
+            J['chest'] = J['neck'] + 0.42 * (J['pelvis'] - J['neck'])
+    if feet:
+        feet = {n: np.r_[v[:2] * k + o, v[2] * k] for n, v in feet.items()}
+    jz = {_FIGURE.get(n, n): v * k for n, v in Z.items()}
+    if 'neck' in jz and 'pelvis' in jz:
+        jz['chest'] = jz['neck'] + 0.42 * (jz['pelvis'] - jz['neck'])
+    e.update(points=pts, depth={n: float(z[i]) for i, n in enumerate(names) if n in pts}, joints=J, head_c=hc,
+             head_r=e['head_r'] * k, head=head, joint_z=jz, feet=feet)
     return e
 
 
