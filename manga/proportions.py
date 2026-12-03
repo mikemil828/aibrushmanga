@@ -47,6 +47,11 @@ LIBRARY = {'torso': 1.72, 'shoulders': 1.06, 'shoulder_silhouette': 1.57, 'forea
 
 HAIR_TOP = 1.25        # the hair's top above the cranium centre, cranium radii (the skull is 1; anime hair has volume)
 LOWER_FACE = 0.89      # sketch.head's face below the eye line, scaled so the chin lands 0.39 heads below the eyes
+# the anime jaw: a V to a near point, read by hand off the front-view close-up (examples/proportions head_front:
+# face width 0.59 heads at the eye line, 0.49 halfway to the chin, 0.34 at three quarters, 0.17 at nine tenths).
+# sketch.head's jaw (a person's) is 0.61, 0.54, 0.45, 0.26 there, so its half-widths are scaled by this table,
+# indexed by the share of the way from the eye line down to the chin
+V_JAW = ([0.0, 0.5, 0.75, 0.9, 1.0], [0.96, 0.9, 0.77, 0.65, 0.6])
 
 
 def head_units(hair_top=HAIR_TOP, lower_face=LOWER_FACE):
@@ -136,10 +141,12 @@ def line_px(H, p=ANIME):
 
 
 @contextmanager
-def anime_face(lower_face=LOWER_FACE, eye_w=1.07, eye_h=0.76):
+def anime_face(lower_face=LOWER_FACE, eye_w=1.07, eye_h=0.76, jaw=V_JAW):
     """sketch.head with the anime face while inside: the face below the eye line (nose, mouth, cheek, jaw and
     chin) scaled by `lower_face` toward the eyes, so the eyes sit lower in the head and the chin is short; the
-    eye opening `eye_w` times wider and `eye_h` times lower (a wide almond, not the Loomis eye's near-circle)."""
+    eye opening `eye_w` times wider and `eye_h` times lower (a wide almond, not the Loomis eye's near-circle);
+    the cheeks and jaw narrowed by `jaw` (share of the way from the eyes to the chin, width factor) into the
+    anime V chin. jaw=None keeps the person's jaw."""
     from . import sketch
     keep = {k: getattr(sketch, k) for k in ('HEAD', 'PROFILE', 'CHEEK', 'JAW', 'RAMUS', 'EYE_W', 'EYE_H')}
     e = sketch.HEAD['eye']
@@ -148,10 +155,12 @@ def anime_face(lower_face=LOWER_FACE, eye_w=1.07, eye_h=0.76):
         sketch.HEAD = {k: f(v) for k, v in keep['HEAD'].items()}
         ys, zs = keep['PROFILE']
         sketch.PROFILE = ([f(y) for y in ys], list(zs))
-        sketch.CHEEK = [(x, f(y), z) for x, y, z in keep['CHEEK']]
-        sketch.JAW = [(x, f(y), z) for x, y, z in keep['JAW']]
+        c = sketch.HEAD['chin']
+        k = (lambda y: float(np.interp((y - e) / (c - e), *jaw)) if y > e else jaw[1][0]) if jaw else (lambda y: 1.0)
+        sketch.CHEEK = [(x * k(f(y)), f(y), z) for x, y, z in keep['CHEEK']]
+        sketch.JAW = [(x * k(f(y)), f(y), z) for x, y, z in keep['JAW']]
         x, y, z = keep['RAMUS']
-        sketch.RAMUS = (x, f(y), z)
+        sketch.RAMUS = (x * k(f(y)), f(y), z)
         # the eye: a wide almond (lashes and iris 0.75 of its width in the references; the Loomis eye is 0.87)
         sketch.EYE_W, sketch.EYE_H = keep['EYE_W'] * eye_w, keep['EYE_H'] * eye_h
         yield

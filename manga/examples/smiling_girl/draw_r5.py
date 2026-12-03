@@ -567,7 +567,9 @@ with sh.clip(PANEL):
                tuple(b0 + np.array([s * 0.3 * R, 0.1 * R])), tuple(outer)]
         lock_pts[s] = pts
         locks_m |= poly_mask(spline(pts + pts[:1], per=6))
-    locks_m &= ~face_m | (yy > np.asarray(Pj([(0, sk.HEAD['eye'] + 0.1, 0.4)]))[0][1])
+    # (the locks keep off the face above the eyes' bottom, except a rim along its side: without it the face
+    # shows a step of paper where the locks stop)
+    locks_m &= ~nd.binary_erosion(face_m, iterations=int(0.1 * R)) | (yy > np.asarray(Pj([(0, sk.HEAD['eye'] + 0.1, 0.4)]))[0][1])
     front_m = smooth(fr_m | locks_m, 1.0)
     levelF = np.where(np.hypot(xx - hc[0], (yy - hc[1]) * 1.05) / (HR * R) < 0.95, LV[0], LV[1])
     levelF = np.where(yy > jaw_y, LV[1] + (LV[2] - LV[1]) * 0.6 * np.clip((yy - jaw_y) / (2.2 * R), 0, 1),
@@ -636,6 +638,12 @@ with sh.clip(PANEL):
         hand.ink(sh, hb, pen='g_pen', pressure=0.6, inner=0.6, creases=0.35, seed=11)
 
     figure_m = skirt_m | back_m | body_m | sleeveL_m | armL_m | neck_m | face_m | front_m | armR_m | sleeveR_m | hsil | hsil2
+    # gaps left between the hair masks and the face (beside the eyes) are holes in the figure: the halo would
+    # paint them paper. They lie in the hair, so they go black
+    holes = nd.binary_fill_holes(figure_m) & ~figure_m
+    with sh.part('hair'):
+        sh.fill(nd.binary_dilation(holes, iterations=1) & ~face_m)
+    figure_m |= holes
     with sh.part('background'):
         effects.halo(sh, figure_m, width_mm=1.4)
     # the halo cut the outer half of every line on the silhouette: ink the silhouette again as one continuous

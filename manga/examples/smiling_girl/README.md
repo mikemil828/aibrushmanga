@@ -90,6 +90,10 @@ as shapes measured on `ref/ref-manga.png` (head 427 px), tilted with the head an
   into a wedge there, a sliver of teeth, the inside flat light tone, no tongue;
 - nose: a short tick a third of the way from the eyes to the chin.
 
-Weak spots (round 5): the jaw is still wide and the chin blunt (the reference's is a narrow V), which keeps
-the face from reading as hers; the iris tone is coarse dots where the reference is smooth grey; the far eye's
-wing meets the hair awkwardly.
+Then the jaw: `proportions.anime_face` now narrows sketch.head's cheeks and jaw into the anime V chin
+(`V_JAW`, read off the front-view close-up: face 0.59 heads wide at the eye line, 0.49 halfway to the chin,
+0.34 at three quarters, 0.17 at nine tenths, where the person's jaw is 0.61, 0.54, 0.45, 0.26; `jaw=None` keeps
+the old one). Gaps between the hair masks beside the eyes, which the halo painted paper, now go black.
+
+Weak spots (round 5): the iris tone is coarse dots where the reference is smooth grey; the far eye's wing
+meets the hair awkwardly; the face is still a little wide at the cheekbones against the reference.
