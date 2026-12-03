@@ -248,6 +248,9 @@ def level_map():
         rd = road & (YY >= 640) & ~stripes
         Lrd = nd.gaussian_filter(MAXC, (3.0, 1.0))
         qd = np.where(Lrd < 0.14, 0.84, np.round(np.clip(1.0 - Lrd, 0, 1) / 0.08) * 0.08 * 0.95)
+        # round 15: the screen lays about 0.1 less ink than asked at the dark end (measured 0.57 for 0.68), and the
+        # centre lane read grey: ask for more there, up to the tone ceiling
+        qd = np.where(qd > 0.4, np.minimum(qd * 1.18, 0.84), qd)
         lv[rd] = qd[rd]
         near = near | rd
         # the asphalt between the main crossing's stripes is dark road, as in the reference
@@ -634,6 +637,27 @@ def umbrellas(sh):
         m = smooth(nd.binary_opening(m), 0.8)
         sh.fill(upm(m))
         n += 1
+        if NOHAND and m.any():
+            # round 15: legs below the coat (the opening cut them off) and the figure's dark copy in the wet road
+            ys_, xs_ = np.nonzero(m)
+            yb, cx = ys_.max(), xs_[ys_ > ys_.max() - 4].mean()
+            w_ = max(xs_.max() - xs_.min(), 6)
+            leg = max(4.0, 0.16 * (yb - ys_.min()))
+            for j, dx in enumerate((-0.18, 0.18)):
+                sh.stroke(FR.pts([(cx + dx * w_, yb - 2), (cx + dx * w_ * 1.2, yb + leg)]), pen=bar(max(1.6, 0.13 * w_)),
+                          taper=(0, 0), smooth=False, seed=32400 + 10 * k + j)
+            ax = yb + leg
+            mir = np.zeros_like(m)
+            src = m[ys_.min():yb + 1]
+            h2 = int(round(src.shape[0] * 0.6))
+            if h2 > 2:
+                sq = np.asarray(Image.fromarray(src[::-1].astype(np.uint8) * 255).resize((src.shape[1], h2)), bool)
+                y0m = int(ax) + 1
+                y1m = min(y0m + h2, RH)
+                mir[y0m:y1m] = sq[:y1m - y0m]
+                mir = mir & ~cw | (mir & cw & stripes)          # on the crossing it shows only on the paint
+                tone(sh, upm(mir), level=0.62, lpi=LPI)
+
     for k, (xl, yr, xr, yt) in enumerate(st.UMBRELLAS):
         # drawn a little larger than the reference's (they read as dots otherwise), grown about the shaft top
         c = (xl + xr) / 2

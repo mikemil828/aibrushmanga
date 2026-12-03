@@ -183,3 +183,10 @@ the umbrellas are drawn at the reference's size as paper domes. The near wet roa
 (value < 0.17 after a downward smear, so its edges are the reflections' streaks). Fixed an ordering bug that wiped
 this black. Still weak: the centre lane between the crossings is lighter than the reference, the walkers have no
 legs or reflections, walls an even dot screen, sign glyphs only outlined.
+
+### v2 round 15 (2026-12-03)
+The centre lane: the dot screen lays about 0.1 less ink than asked at the dark end (0.57 measured for 0.68), so the
+road's darker steps are asked 18% higher (up to the 0.84 ceiling). Walkers get two legs below the coat and a dark
+copy of themselves in the wet road (mirrored, 0.6 high, tone 0.62; on the crossing only over the paint).
+Still weak: the walkers' reflections are faint, the walls are an even dot screen, sign glyphs only outlined; the
+dot screen's undershoot at the dark end is an engine calibration issue worth fixing in `tone` itself.
