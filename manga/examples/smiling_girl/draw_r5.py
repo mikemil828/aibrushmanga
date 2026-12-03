@@ -50,7 +50,9 @@ from manga import Sheet, tone, face, effects, hand, pose, hair, geom   # noqa: E
 from manga import sketch as sk                                         # noqa: E402
 from manga import proportions as pr, pens   # noqa: E402
 
-_face = pr.anime_face(eye_w=1.15, eye_h=1.0)          # the anime face for every sketch.head / face-table use below
+_jaw = (pr.V_JAW[0], [k * float(os.environ.get('JAW_K', 0.95)) if i < 2 else k
+                                                              for i, k in enumerate(pr.V_JAW[1])])
+_face = pr.anime_face(eye_w=1.15, eye_h=1.0, jaw=_jaw)          # the anime face for every sketch.head / face-table use below
 _face.__enter__()
 # thinner ink: the references' lines are about half round 1's weight
 for _n, _k in (('g_pen', 0.55), ('saji', 0.6), ('maru', 0.75)):
@@ -451,7 +453,7 @@ with sh.clip(PANEL):
     EYE_UP = [(-1.0, 0.12), (-0.75, -0.32), (-0.35, -0.56), (0.1, -0.62), (0.55, -0.52), (0.85, -0.28), (1.0, 0.02)]
     EYE_LO = [(1.0, 0.02), (0.8, 0.26), (0.4, 0.4), (0.0, 0.42), (-0.45, 0.36), (-0.8, 0.24), (-1.0, 0.12)]
     LASH = [(-1.06, 0.08), (-0.8, -0.46), (-0.38, -0.8), (0.12, -0.92), (0.6, -0.84), (0.98, -0.58), (1.22, -0.3),
-            (1.36, 0.06), (1.16, -0.04), (1.0, 0.02)]
+            (1.3, -0.02), (1.12, -0.1), (1.0, 0.02)]
     with sh.part('eyes'):
         for e, c in cen.items():
             fs = wid[e] / wmax                               # the far eye foreshortened by the turn
@@ -463,7 +465,8 @@ with sh.clip(PANEL):
             openings[e] = opening
             eyes_m |= opening
             sh.fill(opening, mode='white')
-            lash_m = poly_mask(spline(L(LASH), per=6) + up_p[::-1]) & in_face
+            # (the lash may run past the face's edge into the hair beside it: cut at the edge it ends in a block)
+            lash_m = poly_mask(spline(L(LASH), per=6) + up_p[::-1]) & nd.binary_dilation(face_m, iterations=int(0.2 * R))
             # a soft grey shadow on the white under the lash
             shade = opening & poly_mask(up_p + [tuple(q) for q in spline(L([(x, y + 0.2) for x, y in EYE_UP]),
                                                                            per=6)[::-1]])
@@ -477,7 +480,8 @@ with sh.clip(PANEL):
                       poly_mask(ell((ic[0] + 0.3 * irx, ic[1] + 0.5 * iry), 0.1 * irx, 0.1 * irx, n=12))) & ~lash_m
             if iris_m.sum() > 20:
                 face.manga_iris(sh, iris_m, pupil=pupil_m, lights=lights, solid=0.46, fade=1.7, peak=0.72,
-                                pupil_r=0.14, sparkles=2, rim=0.75, seed=3)
+                                pupil_r=0.14, sparkles=2, rim=0.75, seed=3,
+                                lpi=float(os.environ.get('IRIS_LPI', 85)), kind=os.environ.get('IRIS_KIND', 'dot'))
                 sh.fill(pupil_m & iris_m & ~lights)
             sh.fill(lash_m)
             eyes_m |= lash_m
@@ -487,7 +491,7 @@ with sh.clip(PANEL):
             crease = inside(spline(L([(-0.45, -1.06), (0.1, -1.16), (0.6, -1.06), (0.95, -0.82)]), per=6))
             if len(crease) > 1:
                 sh.stroke(crease, pen='maru', pressure=0.4, taper=(1.5, 1.0))
-            lower = inside(spline(L([(1.04, 0.16), (0.82, 0.36), (0.5, 0.47)]), per=6))
+            lower = inside(spline(L([(0.9, 0.27), (0.7, 0.4), (0.45, 0.47)]), per=6))
             if len(lower) > 1:
                 sh.stroke(lower, pen="maru", pressure=0.32, taper=(1.6, 1.6))
             # the brow: a thin arch high above (the fringe covers most of it, as on the reference)

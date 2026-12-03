@@ -95,5 +95,10 @@ Then the jaw: `proportions.anime_face` now narrows sketch.head's cheeks and jaw 
 0.34 at three quarters, 0.17 at nine tenths, where the person's jaw is 0.61, 0.54, 0.45, 0.26; `jaw=None` keeps
 the old one). Gaps between the hair masks beside the eyes, which the halo painted paper, now go black.
 
-Weak spots (round 5): the iris tone is coarse dots where the reference is smooth grey; the far eye's wing
-meets the hair awkwardly; the face is still a little wide at the cheekbones against the reference.
+Then: the iris tone at 85 lpi (60, 85, 100 and noise tried side by side: 85 reads as smooth grey at page size;
+`face.manga_iris` takes `kind=` now); the lash may run 0.2 R past the face's edge into the hair (cut at the
+edge it ended in a block); the cheeks 0.95 of the preset's width here (`JAW_K`), which keeps the face from
+looking broad in the three-quarter view.
+
+Weak spots (round 5): no tone on the face (the reference has soft blush and a grey nose tip); the hair's outer
+edge has a jog beside the far cheek; the near eye's wing tip is still a little heavy.

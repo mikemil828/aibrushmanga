@@ -335,7 +335,7 @@ def iris(sh, mask, levels, pupil=None, lights=None, rim=0.6, streaks=7, lpi=60, 
 @configurable('face.manga_iris')
 @in_part('eyes')
 def manga_iris(sh, mask, pupil=None, lights=None, solid=0.26, fade=0.66, peak=0.7, pupil_r=0.13, sparkles=3,
-               rim=0.65, lpi=60, seed=0):
+               rim=0.65, lpi=60, seed=0, kind='dot'):
     """An iris the way a manga inker draws it, not the colour art's cel layers: mostly paper. Black under the
     lid down to `solid` of its height, then a tone fading from `peak` to nothing by `fade`; a small round
     pupil (`pupil_r` of the iris's width, centred where the reference's pupil is); a few small sparkle dots
@@ -360,7 +360,7 @@ def manga_iris(sh, mask, pupil=None, lights=None, solid=0.26, fade=0.66, peak=0.
     t = np.clip((yy - solid) / max(fade - solid, 1e-3), 0, 1)
     lv = np.where(m & ~dark, peak * (1 - t) ** 1.6, 0).astype(np.float32)
     if (lv > 0.02).any():
-        tone(sh, m & ~dark & (lv > 0.02), level=lv, lpi=lpi)
+        tone(sh, m & ~dark & (lv > 0.02), level=lv, lpi=lpi, kind=kind)
     if dark.any():
         sh.fill(_smooth(dark, 1.0) & m)
     r = max(pupil_r * rx * 2, 1.6)
