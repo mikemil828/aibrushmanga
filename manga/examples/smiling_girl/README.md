@@ -76,3 +76,20 @@ Weak spots (round 4):
 - the eyes look to the viewer's right while the face turns left;
 - blouse, collar and skirt are still round 1's flat shapes; no fabric volume or folds;
 - arms are still tubes, the near hand still a cylinder hand.
+
+## Round 5: eyes and mouth read off the reference (`draw_r5.py`)
+
+Michael: neither the eyes nor the mouth looked like the ComfyUI reference. Round 4 built both from the Loomis
+head's lid curves (box-shaped openings with a lower lid all along, a grin with a teeth band). Round 5 draws them
+as shapes measured on `ref/ref-manga.png` (head 427 px), tilted with the head and narrowed for the far eye:
+- eye: a round arch over a flat bottom, 0.17 heads wide; a heavy upper lash (0.025 heads) running into a wing
+  past the outer corner; no lower lid, only a short thin lash at the outer bottom; a big iris black in its top
+  half fading to grey, a large pupil and one round catch-light; a thin crease; thin brows under the fringe;
+  the eyes 0.30 heads apart;
+- mouth: a sideways "D" 0.18 heads wide and 0.14 tall, the far corner pointed, a black upper lip line thickening
+  into a wedge there, a sliver of teeth, the inside flat light tone, no tongue;
+- nose: a short tick a third of the way from the eyes to the chin.
+
+Weak spots (round 5): the jaw is still wide and the chin blunt (the reference's is a narrow V), which keeps
+the face from reading as hers; the iris tone is coarse dots where the reference is smooth grey; the far eye's
+wing meets the hair awkwardly.
