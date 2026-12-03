@@ -46,3 +46,18 @@ Weak spots (round 2):
 - line weight on the traced interior lines is even; the hand has few lines (no knuckle or nail marks);
 - the fringe has a white gap along its edge where the halo meets the face;
 - eyes and irises are placed by hand (`IRISES`), so a new reference needs them read off again.
+
+## Round 3: no reference again, with the measured anime proportions (`draw_r3.py`)
+
+Round 1's code with only what 20 generated anime figures measured changed (manga/proportions.py, see
+examples/proportions/README.md): bones fitted to anime lengths, the anime face (eyes lower, short lower face,
+wider almond eyes), forearms 0.235 heads wide, a bigger hand, black hair as wide as the references' with a sheen
+ring, thinner ink. `python3 draw_r3.py` (~18 s) writes `page-r3.png`.
+
+Weak spots (round 3):
+- the pose is still the library's 'wave': arm out to the side in the picture plane, body square on; the
+  references turn the body three-quarter and bring the elbow down in front (the biggest gap left);
+- eyes read narrow and sleepy at page size; the iris is cut by both lids;
+- the hair's white strands still meet in a star near the crown;
+- blouse, collar and skirt are round 1's flat shapes; no fabric volume;
+- the hand and arms are still tubes and a cylinder hand.

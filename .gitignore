@@ -52,3 +52,4 @@ manga/settings.local.toml
 manga/examples/smiling_girl/*.png
 manga/examples/smiling_girl/page*.jsonl
 !manga/examples/smiling_girl/ref/*.png
+manga/examples/smiling_girl/*.npz
