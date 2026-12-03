@@ -1,6 +1,7 @@
 """Checks for pose -> construction: head angles read back from points, finger bends, hand construction and ink.
 None of these need mediapipe (detection itself is checked by eye: manga/examples/pose_construction)."""
 import json
+import os
 
 import numpy as np
 import pytest
@@ -14,7 +15,8 @@ def _pts(h):
     return {k: h[k] for k in ('eye_l', 'eye_r', 'nose', 'chin')}
 
 
-@pytest.mark.parametrize('turn,nod,tilt', [(0, 0, 0), (-0.5, 0.3, 0), (0.7, -0.6, 8), (0.3, 0.8, -12)])
+@pytest.mark.parametrize('turn,nod,tilt', [(0, 0, 0), (-0.5, 0.3, 0), (0.7, -0.6, 8), (0.3, 0.8, -12),
+                                           (0, -1.5, 0), (0, 1.6, 5), (-0.3, -1.8, 0)])
 def test_head_params_reads_the_engine_head_back(turn, nod, tilt):
     h = sketch.head(None, (500, 400), 120, turn=turn, nod=nod, tilt=tilt, draw=False)
     p = pose.head_params(**_pts(h))
@@ -103,3 +105,74 @@ def test_place_fits_size_and_mirrors():
     assert np.ptp(Q, 0).max() == pytest.approx(200)
     assert np.mean(Q, 0) == pytest.approx(np.array([100, 100]), abs=40)
     assert (Q[4, 0] - Q[20, 0]) * (OPEN[4, 0] - OPEN[20, 0]) < 0      # thumb swaps sides
+
+
+def test_hand_library_loads_and_places():
+    names = pose.hand_poses()
+    assert len(names) == 24 and 'thumbs_up' in names and 'point_at_viewer' not in names
+    for n in names:
+        h = pose.hand_pose(n)
+        assert h['points'].shape == (21, 2) and h['depth'].shape == (21,)
+        assert np.allclose(h['points'][0], 0) and abs(np.hypot(*h['points'][9]) - 100) < 1
+    h = pose.hand_pose('wave', centre=(500, 400), size=300)
+    lo, hi = h['points'].min(0), h['points'].max(0)
+    assert abs((hi - lo).max() - 300) < 1e-6 and np.allclose((lo + hi) / 2, (500, 400))
+    m = pose.hand_pose('wave', centre=(500, 400), size=300, mirror=True)
+    assert np.allclose(m['points'][:, 0] - 500, -(h['points'][:, 0] - 500))
+    with pytest.raises(KeyError):
+        pose.hand_pose('jazz_hands')
+
+
+def test_library_hand_builds_and_inks():
+    sh = Sheet(500, 500)
+    h = pose.hand_pose('fist_knuckles', centre=(250, 250), size=300)
+    b = sketch.hand(sh, h['points'], depth=h['depth'], width=0.9, seed=1)
+    sil = hand.ink(sh, b, seed=1)
+    assert sil.sum() > 0.1 * 300 * 300
+
+
+def test_head_library_loads_and_mirrors():
+    names = pose.head_poses()
+    assert len(names) == 21 and names[0] == 'front' and 'profile' in names and 'back' not in names
+    for n in names:
+        h = pose.head_pose(n)
+        assert set(h['head']) == {'turn', 'nod', 'tilt'}
+        assert -0.11 <= h['head']['turn'] <= 1 and -2 <= h['head']['nod'] <= 2
+        mid = (h['points']['eye_l'] + h['points']['eye_r']) / 2
+        assert np.allclose(mid, 0, atol=0.2) and abs(np.linalg.norm(h['points']['chin']) - 100) < 0.5
+    m = pose.head_pose('turn_tilt', mirror=True)
+    h = pose.head_pose('turn_tilt')
+    assert m['head']['turn'] == -h['head']['turn'] and m['head']['tilt'] == -h['head']['tilt']
+    assert np.allclose(m['points']['eye_l'], h['points']['eye_r'] * [-1, 1])
+    with pytest.raises(KeyError):
+        pose.head_pose('upside_down')
+
+
+@pytest.mark.parametrize('name', ['turn_slight', 'three_quarter', 'down', 'three_quarter_down', 'tilt', 'turn_tilt'])
+def test_head_library_points_read_back_as_its_angles(name):
+    # the stored points are the photo's own: reading them again gives the stored angle (one reader; the stored
+    # value is the mean of two, so a little slack)
+    h = pose.head_pose(name)
+    lv = json.load(open(os.path.join(pose.LIBRARY, 'heads.json')))['_levels']
+    p = pose.head_params(level=lv['dw'], **h['points'])
+    assert abs(p['turn'] - h['turn']) < 0.06 and abs(p['nod'] - h['nod']) < 0.15 and abs(p['tilt'] - h['tilt']) < 3
+
+
+def test_library_head_builds():
+    sh = Sheet(400, 400)
+    for n in pose.head_poses():
+        b = sketch.head(sh, (200, 180), 70, draw=False, **pose.head_pose(n)['head'])
+        assert b['chin'][1] > 180
+
+
+@pytest.mark.parametrize('turn', [0, 0.45, 0.85])
+@pytest.mark.parametrize('nod', [-2, -1.5, 1.5, 2])
+def test_steep_nod_outline_has_no_spikes(turn, nod):
+    # past 30 degrees the jaw runs across the page; its outline must stay a smooth line (no hooks, no spikes)
+    h = sketch.head(None, (0, 0), 1.0, turn=turn, nod=nod, draw=False)
+    J = np.array(h['jaw'])
+    seg = np.diff(J, axis=0)
+    ang = np.arctan2(seg[:, 1], seg[:, 0])
+    ok = np.linalg.norm(seg, axis=1) > 0.01
+    turns = np.abs((np.diff(ang[ok]) + np.pi) % (2 * np.pi) - np.pi)
+    assert (turns > np.deg2rad(150)).sum() == 0

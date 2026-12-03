@@ -9,6 +9,9 @@ construction, and ink over the construction.
     pose.save('my_hand.json', hand=h)                   # fix points by hand in the JSON if the detector slipped
     sketch.hand(sh, pose.place(h['points'], centre=(600, 800), size=300))
 
+    h = pose.hand_pose('thumbs_up', centre=(600, 800), size=300)    # or one of 24 poses from the library
+    sketch.hand(sh, h['points'], depth=h['depth'])                  # (pose.hand_poses() lists them)
+
     f = pose.detect_head('face.jpg')                    # face landmarks -> angles
     p = pose.head_params(f)                             # {'c','r','turn','tilt','nod'} in the picture's px
     sketch.head(sh, (600, 500), 220, turn=p['turn'], tilt=p['tilt'], nod=p['nod'])
@@ -206,7 +209,7 @@ def _grid():
         from . import sketch
         rows = []
         for t in np.linspace(-0.9, 0.9, 37):
-            for n in np.linspace(-1, 1, 21):
+            for n in np.linspace(-2, 2, 41):
                 h = sketch.head(None, (0, 0), 1.0, turn=t, nod=n, draw=False)
                 f, mid, ex, d, down = _feats(*(np.asarray(h[k], float) for k in ('eye_l', 'eye_r', 'nose', 'chin')))
                 rows.append((t, n, f[0], f[1], d, down, mid[0], mid[1]))
@@ -279,7 +282,7 @@ def head_params(face=None, *, eye_l=None, eye_r=None, nose=None, chin=None, sche
                         diff_step=1e-3)
     turn, nod, tilt = (float(x) for x in res.x)
     if abs(nod) > nods[-1] - 1e-3:
-        # past the engine head's 30 degrees: hold the nod at its limit and fit the turn and tilt alone, or they
+        # past the engine head's 60 degrees: hold the nod at its limit and fit the turn and tilt alone, or they
         # bend to make up the missing nod
         res = least_squares(lambda v: [resid([v[0], nod, v[1]])[k] for k in (0, 2)], [turn, tilt],
                             bounds=([turns[0], -90], [turns[-1], 90]), diff_step=1e-3)
@@ -341,6 +344,79 @@ def place(points, centre, size, angle=0.0, mirror=False):
     a = np.deg2rad(angle)
     R = np.array([[np.cos(a), -np.sin(a)], [np.sin(a), np.cos(a)]])
     return P @ R.T + np.asarray(centre, float)
+
+
+_LIB = {}
+LIBRARY = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'pose_library')
+
+
+def hand_poses():
+    """Names of the poses in the hand pose library (manga/pose_library/hands.json): 24 right hands read from
+    reference photos (relaxed views, fists, pointing, gestures, holding things). See
+    manga/examples/pose_library/library.png for what each looks like."""
+    return list(_hand_lib())
+
+
+def _lib(kind):
+    if kind not in _LIB:
+        with open(os.path.join(LIBRARY, kind + '.json')) as fh:
+            _LIB[kind] = {k: v for k, v in json.load(fh).items() if not k.startswith('_')}
+    return _LIB[kind]
+
+
+def _hand_lib():
+    return _lib('hands')
+
+
+def hand_pose(name, centre=None, size=None, angle=0.0, mirror=False):
+    """A pose from the hand library: {'points': (21, 2), 'depth': (21,), 'what', 'n', ...}, ready for
+    sketch.hand(sh, h['points'], depth=h['depth']). With `centre` and `size` it is placed on the sheet as
+    place() does (largest side `size` px, turned `angle` degrees clockwise); depth is scaled with it. `mirror`
+    gives the left hand. Without them it is in library units (wrist at 0, palm length 100). Bend it further
+    with curl()."""
+    lib = _hand_lib()
+    if name not in lib:
+        raise KeyError(f'no hand pose {name!r}; there are: {", ".join(lib)}')
+    e = dict(lib[name])
+    P, z = np.asarray(e['points'], float), np.asarray(e['depth'], float)
+    if centre is not None:
+        size = size or 300
+        lo, hi = P.min(0), P.max(0)
+        P = place(P, centre, size, angle, mirror)
+        z = z * size / max((hi - lo).max(), 1e-6)
+    elif mirror:
+        P = P * [-1, 1]
+    e.update(points=P, depth=z)
+    return e
+
+
+def head_poses():
+    """Names of the poses in the head pose library (manga/pose_library/heads.json): 21 head angles read from
+    reference photos (turns from front to profile, looking down and up, leaning, seen from above and below).
+    See manga/examples/pose_library/heads.png for what each looks like."""
+    return list(_lib('heads'))
+
+
+def head_pose(name, mirror=False):
+    """A pose from the head library: {'head': {'turn', 'nod', 'tilt'} for sketch.head, 'what', 'n', 'by_eye'
+    (values set by eye where the reader can't measure), 'readers' (what DWPose and MediaPipe read), 'points'
+    (eye_l, eye_r, nose, chin with the eye midpoint at 0 and eye-to-chin 100)}. Every head turns toward the
+    viewer's right; `mirror` turns it the other way (turn and tilt change sign, the eyes swap).
+
+        h = pose.head_pose('three_quarter_down')
+        b = sketch.head(sh, (400, 300), 80, **h['head'])"""
+    lib = _lib('heads')
+    if name not in lib:
+        raise KeyError(f'no head pose {name!r}; there are: {", ".join(lib)}')
+    e = dict(lib[name])
+    pts = {k: np.asarray(v, float) for k, v in e['points'].items()}
+    turn, tilt = e['turn'], e['tilt']
+    if mirror:
+        turn, tilt = -turn, -tilt
+        pts = {'eye_l': pts['eye_r'] * [-1, 1], 'eye_r': pts['eye_l'] * [-1, 1], 'nose': pts['nose'] * [-1, 1],
+               'chin': pts['chin'] * [-1, 1]}
+    e.update(turn=turn, tilt=tilt, points=pts, head={'turn': turn, 'nod': e['nod'], 'tilt': tilt})
+    return e
 
 
 def curl(points, depth=None, curls=None, palm='toward'):
