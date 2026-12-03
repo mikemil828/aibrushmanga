@@ -159,6 +159,19 @@ NOSE_LINES = [([(539, 486.5), (546, 485.2), (552, 485.5)], 0.7),          # the 
               ([(539, 486.8), (538.6, 491.5), (541, 496.5), (545.5, 498.5)], 0.55)]   # the tip
 NOSTRILS = [(542.8, 491.3, 1.6), (547.0, 489.6, 1.1)]
 RAFTERS = {'right': dict(off=5.0, step=5.5, size=(1.6, 2.6))}     # the left eaves have their tile ends already
+LANTERN_EDGES = [
+    ([(1098, 748), (1103, 722), (1118, 703), (1135, 700), (1150, 712), (1157, 735)], 0.45),   # the finial ball
+    ([(1098, 762), (1150, 758)], 0.5), ([(1098, 762), (1098, 784)], 0.5),                    # the cap block
+    ([(1032, 838), (1060, 815), (1096, 788)], 0.6), ([(1096, 788), (1160, 784)], 0.5),       # the roof's slopes
+    ([(1032, 838), (1080, 832), (1130, 826), (1184, 826)], 0.6),                             # the roof's eave
+    ([(1052, 866), (1184, 866)], 0.55), ([(1060, 878), (1184, 878)], 0.45),                  # the firebox's lid
+    ([(1072, 880), (1072, 964)], 0.55), ([(1085, 880), (1085, 962)], 0.35),                  # its corner post
+    ([(1070, 964), (1184, 962)], 0.55), ([(1062, 976), (1184, 974)], 0.45),                  # its sill
+    ([(1042, 990), (1184, 984)], 0.6), ([(1042, 990), (1042, 1022)], 0.55),                  # the platform
+    ([(1042, 1022), (1184, 1015)], 0.6), ([(1060, 1040), (1184, 1035)], 0.5),
+]
+GLOW_K = float(os.environ.get('GLOW_K', 0.3)); GLOW_D = float(os.environ.get('GLOW_D', 7.0))   # round 7: the stone stays dark
+STONE_K = float(os.environ.get('STONE_K', 1.4)); STONE_ADD = float(os.environ.get('STONE_ADD', 0.2))
 TILE_P = float(os.environ.get('TILE_P', 0.6))
 SPARK_LINES = os.environ.get('SPARK_LINES', '1') == '1'
 
@@ -196,6 +209,12 @@ LANZ &= ~(TREE & (pv(nd.gaussian_filter(V, 2.0)) > 0.75)) & ~nd.binary_dilation(
 BL = (BL & ~LANZ) | (big(BL & LANZ, 400) & LANZ)
 LINES = (LINES & ~LANZ) | (long_(LINES & LANZ, 40) & LANZ)
 _WOUT = np.zeros((PH, PW), bool)
+# the lantern's stone (round 7): its outline read off the reference, figures and blossom left out
+_si_ = Image.new('L', (PW, PH), 0)
+ImageDraw.Draw(_si_).polygon([(x * S, y * S) for x, y in [(1096, 700), (1160, 700), (1184, 760), (1184, 1130),
+                              (1085, 1130), (1085, 1040), (1040, 1025), (1040, 985), (1065, 975), (1065, 880),
+                              (1050, 866), (1030, 840), (1096, 785)]], fill=1)
+STONEZ = np.asarray(_si_, bool) & ~nd.binary_dilation(ROBE | FACE | HAIR, iterations=int(6 * S))
 for w_ in r4.WINDOWS:
     _WOUT |= r4.quad_mask(w_['outer'])
 LINES &= ~nd.binary_dilation(_WOUT, iterations=int(7 * S))      # the frames are ruled instead
@@ -204,7 +223,7 @@ BL &= ~nd.binary_dilation(_WOUT, iterations=int(2 * S))
 FLINES = (FLINES & ~LANZ) | (big(long_(FLINES & LANZ & (Rd > 0.09), 30), 80) & LANZ)
 FLINES &= ~nd.binary_dilation(_WOUT, iterations=int(7 * S))
 _wd = nd.distance_transform_edt(~WINZ) / S                     # ref px from the panes
-GLOW = np.where(LANZ, 0.45 * np.exp(-_wd / 16.0), 0)
+GLOW = np.where(LANZ, GLOW_K * np.exp(-_wd / GLOW_D), 0)
 
 
 # the cherry tree's small flowers, drawn one by one (manga.blossom) where the traced lines miss them
@@ -257,7 +276,11 @@ def draw(sh):
         # round 3: the level eased a little, so steep value steps don't beat in the print (moire check)
         lv = np.where(BL, lv, nd.gaussian_filter(lv, 1.2 * S))
         lv = np.where(BANDS, TILE_TONE, lv)                       # round 4: the tile bands, ruled later
-        lv = np.where(CROWN_BASE & ~BL, np.maximum(lv, CROWN_TONE), lv)
+        lv = np.where(CROWN_BASE & ~BL & ~STONEZ, np.maximum(lv, CROWN_TONE), lv)
+        # round 7: the lantern's stone a full shade darker than the value says (it read pale beside the reference)
+        _st = nd.gaussian_filter((STONEZ & ~nd.binary_dilation(_WOUT, iterations=int(2 * S))).astype(np.float32), 2 * S)
+        lv = lv + _st * np.clip(lv * (STONE_K - 1) + STONE_ADD, 0, 0.6)
+        lv = np.clip(lv, 0, 0.92)
         lv = lv * (1 - GLOW) * SPARK_EASE
         lv = np.where(WINZ, 0, lv)
         tone(sh, full((lv > 0.02) & ~BL), level=full(lv.astype(np.float32)), lpi=LPI)
@@ -269,7 +292,7 @@ def draw(sh):
         gl = nd.gaussian_filter(GLINT.astype(np.float32), 0.8) > 0.35
         sh.fill(full(gl | SHINE | STRANDS), mode='white')
         # 3a. round 4: flower silhouettes in the crown, spark spikes and core
-        sh.fill(full(FLOWERZ), mode='white')
+        sh.fill(full(FLOWERZ & ~STONEZ), mode='white')
         _si = Image.new('L', (PW, PH), 0); _sdr = ImageDraw.Draw(_si)
         for sp_ in SPIKES:
             _sdr.polygon([(x * S, y * S) for x, y in sp_], fill=1)
@@ -348,6 +371,10 @@ def draw(sh):
                 for q in r4.rafter_ends(n, **RAFTERS[n]):
                     _rd.polygon([(x * S, y * S) for x, y in q], fill=1)
             sh.fill(full(np.asarray(_ri, bool) & BL), mode='white')
+            # round 7: the lantern's block edges, ruled (read at 3x off the reference): it read as a soft blob
+            for Q, pr_ in LANTERN_EDGES:
+                Q = np.array(Q, float)
+                sh.stroke(FR.pts(geom.catmull(Q, 6) if len(Q) > 2 else Q), pen='g_pen', pressure=pr_, taper=(0.3, 0.3))
             for w_ in r4.WINDOWS:
                 for q, pr_ in ((w_['outer'], 0.6), (w_['inner'], 0.45)):
                     for k in range(4):              # one stroke per side: a closed stroke rounds the corners

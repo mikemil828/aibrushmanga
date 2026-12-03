@@ -69,3 +69,9 @@ Round 6:
 - The right pagoda's under-eave black gets a row of small paper rafter ends below the eave.
 - About the paper-share check (10% drawn against 18%): 5.5 of the 8 points are the night background's light
   stipple, which keeps a light tone on purpose (paper point 0.94, Michael's choice). The rest is mostly the figures.
+
+Round 7 (the lantern):
+- Its block edges are ruled from the reference: the finial ball, cap block, roof slopes and eave, the firebox's
+  lid, corner post and sill, and the platform. Before, it read as a soft blob.
+- Its stone is a shade darker than the value gives (inside a hand-read outline, the window frames left out). It
+  read pale and glowing all over, and now only the panes are lit. Blossom flowers are kept off it.
