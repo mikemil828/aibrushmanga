@@ -5,7 +5,7 @@
 library.png: each hand built by sketch.hand (pencil) and inked by hand.ink; the name under it is what
 pose.hand_pose() takes. heads.png: each head built by sketch.head (pencil construction); the name is what
 pose.head_pose() takes, with its turn, nod and tilt (* = some set by eye, see 'by_eye'). bodies.png: each body
-built by sketch.figure with its head from sketch.head (an oval for the back views), all at the same body size;
+built in 3D by sketch.figure (depth=, feet=) with its head from sketch.head (an oval for the back views), all at the same body size;
 the name is what pose.body_pose() takes.
 """
 import numpy as np
@@ -55,7 +55,7 @@ def bodies():
         cx, cy = (i % cols) * cell + cell // 2, (i // cols) * cell_h + (cell_h - 60) // 2 + 10
         at = np.array([cx, cy]) - (lo + hi) / 2 * torso / 100
         b = pose.body_pose(name, at=at, torso=torso)
-        sketch.figure(sh, b['joints'], b['head_r'], seed=i)
+        sketch.figure(sh, b['joints'], b['head_r'], seed=i, depth=b['joint_z'], feet=b['feet'])
         if b['head']:
             sketch.head(sh, b['head_c'], b['head_r'], seed=i, **b['head'])
         else:

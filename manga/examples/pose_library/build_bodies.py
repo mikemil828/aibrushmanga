@@ -12,11 +12,13 @@ DWPose had left and right the right way round. A limb joint DWPose missed (hidde
 from MediaPipe ('from_mediapipe'). MediaPipe gives the depth, which DWPose has none of; where it
 reads an arm or a leg with left and right swapped, its depths are swapped back first. 'agree' is the median
 distance between the two readers in torso lengths; every photo agrees within 0.06 except the hand-built B50.
-'by_hand' says which joints were marked by hand.
+'by_hand' says which joints were marked by hand. 'feet' holds MediaPipe's heels and toes ([x, y, depth]), except
+for B50, whose joints were re-projected. '_lengths' holds the front view's segment lengths, which body_pose uses
+to lift each pose into 3D.
 
-Units: the pelvis (hip midpoint) is at (0, 0), y points down the page, and 100 units is the neck-to-pelvis
-length of the front view (B01). Each photo's scale comes from its least foreshortened limbs, so a bent or
-foreshortened pose keeps the same body size. Poses are stored as photographed: side views face the left of the
+Units: the pelvis (hip midpoint) is at (0, 0), y points down the page, and 100 units is the true
+neck-to-pelvis length. Each photo's scale comes from the four bones MediaPipe sees flattest, against bone lengths
+settled over all 52 photos, so a bent or foreshortened pose keeps the same body size. Poses are stored as photographed: side views face the left of the
 frame and turns go toward the viewer's right; body_pose(mirror=True) flips them.
 
 Head: the head ball (centre and radius, as sketch.head takes them) and its angles come from DWPose's face
@@ -115,14 +117,20 @@ def seg_len(P, a, b):
 def mp_matched(dw, mp):
     """MediaPipe's points and depth in DWPose's left/right: an arm or leg pair MediaPipe read the other way round
     is swapped back."""
-    z, Q = mp['depth'].copy(), mp['points'].copy()
+    W, Q = mp['world'].copy(), mp['points'].copy()
     for grp in (ARM, LEG):
         a, b = grp['l'], grp['r']
         d = lambda x, y: np.nanmean(np.linalg.norm(dw[x] - mp['points'][y], axis=1))
         if d(a, b) + d(b, a) < d(a, a) + d(b, b):
-            z[a], z[b] = mp['depth'][b], mp['depth'][a]
+            W[a], W[b] = mp['world'][b], mp['world'][a]
             Q[a], Q[b] = mp['points'][b], mp['points'][a]
-    return Q, z
+    return Q, W
+
+
+def world_len(W, a, b):
+    get = lambda k: (W[I['l_hip']] + W[I['r_hip']]) / 2 if k == 'pelvis' else W[I[k]]
+    v = get(b) - get(a)
+    return float(np.linalg.norm(v)), abs(float(v[2])) / max(float(np.linalg.norm(v)), 1e-6)
 
 
 def main(src):
@@ -135,30 +143,46 @@ def main(src):
         op = pose.from_openpose(J)
         mp = pose.detect_body(os.path.join(src, f'B{k:02d}-photo.png'))
         reads[k] = (op, mp, J.get('hand_marked'))
-    # standard segment lengths from the front view, in its torso lengths
     P1 = reads[1][0]['body']
-    std = {s: seg_len(P1, *s) / seg_len(P1, 'neck', 'pelvis') for s in SEGMENTS}
+    # DWPose joints, with hidden limb joints filled from MediaPipe, and MediaPipe's 3D in DWPose's left/right
+    fill = {}
+    for k, (op, mp, marked) in reads.items():
+        P, from_mp, Wm = op['body'].copy(), [], None
+        if mp:
+            Qm, Wm = mp_matched(P, mp)
+            for i in MAIN:                       # a limb joint DWPose missed (hidden): take MediaPipe's guess
+                if np.isnan(P[i]).any():
+                    P[i] = Qm[i]
+                    from_mp.append(pose.BODY[i])
+        fill[k] = (P, from_mp, Wm)
+    # Bone lengths and each photo's scale, together. Start from MediaPipe's 3D lengths; a photo's scale is the
+    # median of its four flattest bones (by MediaPipe's 3D) against those lengths; a bone's length is then its
+    # 65th percentile over all photos (most bones are seen flat in most poses). Three rounds settle it, in
+    # DWPose's own idea of where a joint is (its ankle sits lower than MediaPipe's, for one).
+    std = {sg: float(np.median([world_len(W, *sg)[0] for P, _, W in fill.values() if W is not None]))
+           for sg in SEGMENTS}
+    flats = {k: [sg for _, sg in sorted((world_len(W, *sg)[1], sg) for sg in SEGMENTS
+                                        if not np.isnan(seg_len(P, *sg)))][:4] for k, (P, _, W) in fill.items()}
+    for _ in range(3):
+        scale = {k: float(np.median([seg_len(P, *sg) / std[sg] for sg in flats[k]])) for k, (P, _, W) in fill.items()}
+        std = {sg: float(np.nanpercentile([seg_len(P, *sg) / scale[k] for k, (P, _, W) in fill.items()], 65))
+               for sg in SEGMENTS}
     h1 = pose.head_params(reads[1][0]['face'])
     level = h1['ratio']
     ears = np.linalg.norm(P1[I['l_ear']] - P1[I['r_ear']]) / h1['r']     # ear-to-ear span in head radii
     lib, head_rs = {}, []
     for k, (name, what, head_eye) in BODIES.items():
         op, mp, marked = reads[k]
-        P = op['body'].copy()
-        from_mp = []
+        P, from_mp, Wm = fill[k]
         if mp:
-            Qm, zm = mp_matched(P, mp)
-            for i in MAIN:                       # a limb joint DWPose missed (hidden): take MediaPipe's guess
-                if np.isnan(P[i]).any():
-                    P[i] = Qm[i]
-                    from_mp.append(pose.BODY[i])
+            Qm = mp_matched(P, mp)[0]
         torso = seg_len(P, 'neck', 'pelvis')
-        ratios = sorted((seg_len(P, *s) / std[s] for s in SEGMENTS if not np.isnan(seg_len(P, *s))), reverse=True)
-        px = float(np.median(ratios[:3]))           # px per front-view torso length
-        u = 100.0 / px                               # library units per px
+        u = 100.0 / (scale[k] * std[('neck', 'pelvis')])     # library units per px (100 = the true torso)
+        # MediaPipe's metres -> px, from the same flattest bones
+        px_m = float(np.median([seg_len(P, *sg) / world_len(Wm, *sg)[0] for sg in flats[k]])) if mp else 0.0
         pelvis = (P[I['l_hip']] + P[I['r_hip']]) / 2
         Q = (P - pelvis) * u
-        z = zm * u if mp else np.zeros(18)
+        z = Wm[:, 2] * px_m * u if mp else np.zeros(18)
         agree = float(np.nanmedian(np.linalg.norm(op['body'][MAIN] - mp['points'][MAIN], axis=1)) / torso) if mp else None
         # head ball and angles
         head, by_eye = None, False
@@ -184,6 +208,15 @@ def main(src):
                      'by_hand': marked, 'from_mediapipe': from_mp, 'points': np.round(Q, 1).tolist(), 'depth': np.round(z, 1).tolist(),
                      'head_c': np.round(hc, 1).tolist(), 'head_r': None if hr is None else round(float(hr), 1),
                      'head': head, 'head_by_eye': by_eye}
+        feet = None
+        if mp and not (marked and 'projected' in marked):
+            legs_swapped = not np.allclose(Qm[LEG['l']], mp['points'][LEG['l']])
+            feet = {}
+            for nm in ('l_heel', 'r_heel', 'l_toe', 'r_toe'):
+                src = ('r' if nm[0] == 'l' else 'l') + nm[1:] if legs_swapped else nm
+                feet[nm] = np.round(np.r_[(mp['feet'][src] - pelvis) * u, 0.0], 1).tolist()
+                feet[nm][2] = round(float(mp['world_feet'][src][2] * px_m * u), 1)
+        lib[name]['feet'] = feet
         if hr is not None and hp and not hp['past_limit']:
             head_rs.append(hr)
     r_med = float(np.median(head_rs))
@@ -197,9 +230,20 @@ def main(src):
         print(f"B{e['n']:02d} {name:24s} agree {e['agree']:.3f} head_r {e['head_r']:5.1f} "
               + ('no head angles' if h is None else f"turn {h['turn']:5.2f} nod {h['nod']:5.2f} tilt {h['tilt']:6.1f}")
               + (' (by eye)' if e['head_by_eye'] else '') + (' by hand' if e['by_hand'] else ''))
+    # true bone lengths in library units, for lifting every pose to 3D
+    tl = 100.0 / std[('neck', 'pelvis')]
+    pair = lambda a, b: float(np.nanpercentile([np.linalg.norm(P[I[a]] - P[I[b]]) / 2 / scale[k]
+                                                for k, (P, _, W) in fill.items()], 65) * tl)
+    mean = lambda *sg: float(np.mean([std[g] for g in sg]) * tl)
+    lengths = {'torso': 100.0, 'shoulders': pair('l_shoulder', 'r_shoulder'), 'hips': pair('l_hip', 'r_hip'),
+               'upper_arm': mean(('l_shoulder', 'l_elbow'), ('r_shoulder', 'r_elbow')),
+               'forearm': mean(('l_elbow', 'l_wrist'), ('r_elbow', 'r_wrist')),
+               'thigh': mean(('l_hip', 'l_knee'), ('r_hip', 'r_knee')),
+               'shin': mean(('l_knee', 'l_ankle'), ('r_knee', 'r_ankle'))}
     out = {'_note': __doc__.strip().split('\n\n')[2].replace('\n', ' ') + ' Read with manga.pose.body_pose(name); '
            'draw with sketch.figure(sh, b["joints"], b["head_r"]) and sketch.head(sh, b["head_c"], b["head_r"], '
-           '**b["head"]).', '_head_r': round(r_med, 1)}
+           '**b["head"]).', '_head_r': round(r_med, 1),
+           '_lengths': {key: round(v, 1) for key, v in lengths.items()}}
     out.update(lib)
     pose.close()
     with open(OUT, 'w') as fh:

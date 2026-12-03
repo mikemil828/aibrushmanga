@@ -197,10 +197,11 @@ def test_body_library_poses():
 
 def test_body_pose_units_and_placement():
     b = pose.body_pose('stand_front')
-    assert np.linalg.norm(b['joints']['neck'] - b['joints']['pelvis']) == pytest.approx(100, abs=1)
+    t = np.linalg.norm(b['joints']['neck'] - b['joints']['pelvis'])
+    assert t == pytest.approx(100, abs=6)      # 100 is the true torso; the front view leans a little
     p = pose.body_pose('stand_front', at=(300, 500), torso=150)
     assert np.allclose(p['joints']['pelvis'], (300, 500))
-    assert np.linalg.norm(p['joints']['neck'] - p['joints']['pelvis']) == pytest.approx(150, abs=1.5)
+    assert np.linalg.norm(p['joints']['neck'] - p['joints']['pelvis']) == pytest.approx(1.5 * t)
     assert p['head_r'] == pytest.approx(b['head_r'] * 1.5)
     # standing: the head is above the neck, the feet below the knees
     assert p['head_c'][1] < p['joints']['neck'][1] < p['joints']['pelvis'][1] < p['joints']['l_knee'][1] \
@@ -234,3 +235,26 @@ def test_body_figure_draws():
     b = pose.body_pose('run_side', at=(250, 350), torso=120)
     sketch.figure(sh, b['joints'], b['head_r'], seed=1)
     sketch.head(sh, b['head_c'], b['head_r'], seed=1, **b['head'])
+
+
+def test_body_lift_keeps_bones_and_faces():
+    L = pose._lib('bodies', meta=True)['_lengths']
+    b = pose.body_pose('reach_to_viewer')
+    P, z = b['joints'], b['joint_z']
+    # the reaching arm is short on the page and comes toward us; no bone gets longer than its true length
+    arm = np.r_[P['r_hand'] - P['r_elbow'], z['r_hand'] - z['r_elbow']]
+    assert z['r_hand'] < z['r_shoulder'] - 50 and np.linalg.norm(arm) <= L['forearm'] + 1
+    assert np.allclose(pose.body_pose('wave', mirror=True)['joint_z']['l_hand'], pose.body_pose('wave')['joint_z']['r_hand'])
+
+
+def test_figure3d_turns_with_the_body():
+    sh = Sheet(600, 800)
+    out = {}
+    for n in ('stand_front', 'stand_side', 'stand_back'):
+        b = pose.body_pose(n, at=(300, 400), torso=150)
+        out[n] = sketch.figure(sh, b['joints'], b['head_r'], depth=b['joint_z'], feet=b['feet'], seed=1)['parts']
+    F = lambda n: out[n]['ribcage'].ax[2][0]          # the chest's forward direction
+    assert F('stand_front')[2] < -0.9                 # toward us
+    assert F('stand_back')[2] > 0.9                   # away from us
+    assert F('stand_side')[0] < -0.7                  # toward the left of the page
+    assert sketch.figure(sh, pose.body_pose('stand_front', at=(300, 400), torso=150)['joints'], 20) is None

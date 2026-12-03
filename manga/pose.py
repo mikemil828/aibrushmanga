@@ -200,7 +200,8 @@ def detect_body(img):
     """Find one person's body in `img` with MediaPipe Pose. Returns {'points': (18, 2) px in BODY order (the
     same order as OpenPose/DWPose), 'depth': (18,) px, negative = nearer the camera (from MediaPipe's 3D
     world points, hip midpoint at 0, scaled to px by the shoulder-to-hip length), 'visible': (18,) 0..1,
-    'feet': {'l_heel', 'r_heel', 'l_toe', 'r_toe'} px} or None. The picture should show the whole body."""
+    'feet': {'l_heel', 'r_heel', 'l_toe', 'r_toe'} px, 'feet_depth' (same names), 'world': (18, 3) and 'world_feet': MediaPipe's 3D points in metres, hip midpoint
+    at 0} or None. The picture should show the whole body."""
     import mediapipe as mp
     im = _image(img)
     r = _detector('body').detect(mp.Image(image_format=mp.ImageFormat.SRGB, data=np.ascontiguousarray(im)))
@@ -218,9 +219,10 @@ def detect_body(img):
     # world metres -> px: shoulder midpoint to hip midpoint, in 2D px and in 3D metres
     k = (np.linalg.norm((xy[11] + xy[12] - xy[23] - xy[24]) / 2) /
          max(np.linalg.norm((W[11] + W[12] - W[23] - W[24]) / 2), 1e-6))
-    feet = {'l_heel': xy[29], 'r_heel': xy[30], 'l_toe': xy[31], 'r_toe': xy[32]}
+    fi = {'l_heel': 29, 'r_heel': 30, 'l_toe': 31, 'r_toe': 32}
     return {'points': pts, 'depth': world[:, 2] * k, 'world': world, 'visible': take(vis, min(vis[11], vis[12])),
-            'feet': feet}
+            'feet': {n: xy[i] for n, i in fi.items()}, 'feet_depth': {n: float(W[i, 2] * k) for n, i in fi.items()},
+            'world_feet': {n: W[i] for n, i in fi.items()}}
 
 
 def _face_feats(pts, scheme):
@@ -404,11 +406,12 @@ def hand_poses():
     return list(_hand_lib())
 
 
-def _lib(kind):
+def _lib(kind, meta=False):
     if kind not in _LIB:
         with open(os.path.join(LIBRARY, kind + '.json')) as fh:
-            _LIB[kind] = {k: v for k, v in json.load(fh).items() if not k.startswith('_')}
-    return _LIB[kind]
+            J = json.load(fh)
+        _LIB[kind] = ({k: v for k, v in J.items() if not k.startswith('_')}, {k: v for k, v in J.items() if k.startswith('_')})
+    return _LIB[kind][1 if meta else 0]
 
 
 def _hand_lib():
@@ -479,18 +482,55 @@ _FIGURE = {'nose': 'nose', 'neck': 'neck', 'l_shoulder': 'l_shoulder', 'l_elbow'
            'l_knee': 'l_knee', 'l_ankle': 'l_foot', 'r_hip': 'r_hip', 'r_knee': 'r_knee', 'r_ankle': 'r_foot'}
 
 
+def _lift(P, mz, L):
+    """Depth for a body's joints (library units, BODY order; NaN where missing). Each bone keeps its front-view
+    length (L): how short it looks on the page says how far it points toward or away from us, and MediaPipe's
+    depth (mz) says which way. The amount is the mean of the two readings: the bone's shortening (ignoring the
+    last 10%, which a small error in the photo's scale would turn into a large tilt) and MediaPipe's own depth
+    (capped at what the bone's length allows). Returns {joint name: z} with the pelvis at 0."""
+    i = {n: k for k, n in enumerate(BODY)}
+
+    def dz(a2, b2, za, zb, length):
+        d = float(np.linalg.norm(b2 - a2))
+        full = float(np.sqrt(max(length ** 2 - d ** 2, 0.0)))           # the most this bone can point at us
+        r = d / max(length, 1e-6)
+        dead = length * float(np.sqrt(max(1 - (r / 0.9) ** 2, 0.0)))   # ignores the last 10%: scale noise
+        m = zb - za
+        return float(np.sign(m)) * 0.5 * (dead + min(abs(m), full))
+
+    Z = {'pelvis': 0.0}
+    pel = (P[i['l_hip']] + P[i['r_hip']]) / 2
+    mpel = (mz[i['l_hip']] + mz[i['r_hip']]) / 2
+    for a, b, centre, mc, half in (('l_hip', 'r_hip', pel, mpel, L['hips']),):
+        h = dz(P[i[b]], P[i[a]], mz[i[b]] / 2, mz[i[a]] / 2, 2 * half) / 2
+        Z[a], Z[b] = h, -h
+    Z['neck'] = dz(pel, P[i['neck']], mpel, mz[i['neck']], L['torso'])
+    h = dz(P[i['r_shoulder']], P[i['l_shoulder']], mz[i['r_shoulder']] / 2, mz[i['l_shoulder']] / 2,
+           2 * L['shoulders']) / 2
+    Z['l_shoulder'], Z['r_shoulder'] = Z['neck'] + h, Z['neck'] - h
+    for sd in 'lr':
+        for a, b, key in ((f'{sd}_shoulder', f'{sd}_elbow', 'upper_arm'), (f'{sd}_elbow', f'{sd}_wrist', 'forearm'),
+                          (f'{sd}_hip', f'{sd}_knee', 'thigh'), (f'{sd}_knee', f'{sd}_ankle', 'shin')):
+            if a in Z and not np.isnan(P[[i[a], i[b]]]).any():
+                Z[b] = Z[a] + dz(P[i[a]], P[i[b]], mz[i[a]], mz[i[b]], L[key])
+    Z['head'] = Z['neck'] + 0.4 * float(mz[i['nose']] - mz[i['neck']])
+    return Z
+
+
 def body_pose(name, at=None, torso=None, mirror=False):
     """A pose from the body library, ready for the pencil construction:
 
         b = pose.body_pose('run_side', at=(500, 700), torso=180)    # pelvis at (500, 700), neck 180 px above it
-        sketch.figure(sh, b['joints'], b['head_r'])
+        sketch.figure(sh, b['joints'], b['head_r'], depth=b['joint_z'], feet=b['feet'])
         if b['head']:                                                # None for the back views
             sketch.head(sh, b['head_c'], b['head_r'], **b['head'])
 
     Returns {'joints': {'neck', 'chest', 'pelvis', 'l_shoulder', 'l_elbow', 'l_hand', 'l_hip', 'l_knee',
     'l_foot', 'r_...'} as sketch.figure takes them, 'points': {BODY name: (x, y)} (also the eyes, ears and
     nose), 'depth': {BODY name: z} (negative = nearer the viewer, read by MediaPipe), 'head_c', 'head_r' (the
-    head ball), 'head': {'turn', 'nod', 'tilt'} for sketch.head or None, 'what', 'n', 'agree', 'by_hand'}. l_ and
+    head ball), 'head': {'turn', 'nod', 'tilt'} for sketch.head or None, 'joint_z': depth of each joint (and
+    'head') with every bone at its true length, for sketch.figure's depth=, 'feet': {'l_heel', 'l_toe', 'r_heel',
+    'r_toe': (x, y, z)} or None, 'what', 'n', 'agree', 'by_hand'}. l_ and
     r_ are her own left and right. Without `at` and `torso` it is in library units: pelvis at (0, 0), 100 units
     from pelvis to neck in the front view. Side views face the left of the page and turns go toward the
     viewer's right, as photographed; `mirror` flips the pose left-right (her left and right swap too, as in a
@@ -501,13 +541,24 @@ def body_pose(name, at=None, torso=None, mirror=False):
     e = dict(lib[name])
     P = np.asarray(e['points'], float)
     z = np.asarray(e['depth'], float)
+    Z = _lift(P, z, _lib('bodies', meta=True)['_lengths'])
+    feet = {n: np.asarray(v, float) for n, v in e['feet'].items()} if e.get('feet') else None
+    if feet:      # the feet's depth, relative to the lifted ankle
+        for n in feet:
+            a = BODY.index(n[:2] + 'ankle')
+            if n[:2] + 'ankle' in Z:
+                feet[n][2] = Z[n[:2] + 'ankle'] + feet[n][2] - z[a]
     hc = np.asarray(e['head_c'], float)
     head = dict(e['head']) if e['head'] else None
     names = list(BODY)
+    swap = lambda n: n[:2].replace('l_', 'R').replace('r_', 'l_').replace('R', 'r_') + n[2:] if n[:2] in ('l_', 'r_') \
+        else n
     if mirror:
         P, hc = P * [-1, 1], hc * [-1, 1]
-        names = [n[:2].replace('l_', 'R').replace('r_', 'l_').replace('R', 'r_') + n[2:] if n[:2] in ('l_', 'r_')
-                 else n for n in names]
+        names = [swap(n) for n in names]
+        Z = {swap(n): v for n, v in Z.items()}
+        if feet:
+            feet = {swap(n): v * [-1, 1, 1] for n, v in feet.items()}
         if head:
             head['turn'], head['tilt'] = -head['turn'], -head['tilt']
     k = 1.0 if torso is None else torso / 100.0
@@ -519,8 +570,13 @@ def body_pose(name, at=None, torso=None, mirror=False):
         J['pelvis'] = (pts['l_hip'] + pts['r_hip']) / 2
         if 'neck' in J:
             J['chest'] = J['neck'] + 0.42 * (J['pelvis'] - J['neck'])
+    if feet:
+        feet = {n: np.r_[v[:2] * k + o, v[2] * k] for n, v in feet.items()}
+    jz = {_FIGURE.get(n, n): v * k for n, v in Z.items()}
+    if 'neck' in jz and 'pelvis' in jz:
+        jz['chest'] = jz['neck'] + 0.42 * (jz['pelvis'] - jz['neck'])
     e.update(points=pts, depth={n: float(z[i]) for i, n in enumerate(names) if n in pts}, joints=J, head_c=hc,
-             head_r=e['head_r'] * k, head=head)
+             head_r=e['head_r'] * k, head=head, joint_z=jz, feet=feet)
     return e
 
 

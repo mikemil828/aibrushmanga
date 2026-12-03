@@ -431,12 +431,19 @@ def head(sh, c, r, turn=0.0, tilt=0.0, nod=0.0, pressure=0.35, draw=True, seed=N
     return out
 
 
-def figure(sh, joints, head_r, pressure=0.35, seed=None):
+def figure(sh, joints, head_r, pressure=0.35, seed=None, depth=None, feet=None):
     """A stick-and-bean figure: joints {'neck','chest','pelvis','l_shoulder','l_elbow','l_hand', ... 'r_foot'}.
 
     Draws the ribcage and pelvis as ellipses, limbs as lines and small circles at the joints. Any joint may be
     left out. Returns nothing; the joints you passed are the construction.
+
+    With `depth` ({joint: z} in px, negative = nearer; pose.body_pose gives it as 'joint_z') the figure is built
+    in 3D instead (figure3d): the ribcage and pelvis turn with the shoulders and hips and carry a centre line and
+    a line across the front, the limbs are tapered tubes with a cross-contour that rounds as a limb points at us,
+    and whatever a nearer part covers is left out. `feet` ({'l_heel', 'l_toe', ...: (x, y, z)}) adds the feet.
     """
+    if depth is not None:
+        return figure3d(sh, joints, depth, head_r, feet=feet, pressure=pressure, seed=seed)
     rng = _rng(sh, seed)
     s = lambda: int(rng.integers(1 << 30))
     J = {k: np.asarray(v, float) for k, v in joints.items()}
@@ -457,6 +464,197 @@ def figure(sh, joints, head_r, pressure=0.35, seed=None):
                 line(sh, a, b, pressure, overshoot=0.0, seed=s())
             for p in pts[1:]:
                 ellipse(sh, p, 0.12 * head_r, pressure=pressure * 0.8, passes=1, seed=s())
+
+
+
+# limb thickness (radius) at the start and end of each bone, in head radii; ribcage and pelvis half-axes
+# (width, height, depth) in head radii
+LIMB_R = {'upper_arm': (0.3, 0.22), 'forearm': (0.22, 0.15), 'thigh': (0.48, 0.3), 'shin': (0.3, 0.18)}
+RIBCAGE = (1.2, 1.35, 0.85)
+PELVIS = (1.0, 0.65, 0.75)
+
+
+class _Ellipsoid:
+    """An ellipsoid with centre C and half-axes a, b, c along the unit vectors X (her left), D (down the body), F
+    (her front), in page px with z away from the viewer."""
+
+    def __init__(self, C, X, D, F, a, b, c):
+        self.C, self.ax = np.asarray(C, float), [(np.asarray(v, float), r) for v, r in ((X, a), (D, b), (F, c))]
+        self.M = np.array([v / r for v, r in self.ax])
+
+    def point(self, t, phi):
+        (X, a), (D, b), (F, c) = self.ax
+        return self.C + D * b * np.sin(t) + np.cos(t) * (X * a * np.sin(phi) + F * c * np.cos(phi))
+
+    def faces_us(self, t, phi):
+        (X, a), (D, b), (F, c) = self.ax
+        n = D * np.sin(t) / b + np.cos(t) * (X * np.sin(phi) / a + F * np.cos(phi) / c)
+        return n[2] < 0
+
+    def front_z(self, p):
+        """z of the surface nearest the viewer above page point p, or None where p is off the ellipsoid."""
+        q0 = np.array([p[0], p[1], self.C[2]]) - self.C
+        e = self.M @ np.array([0.0, 0.0, 1.0])
+        m = self.M @ q0
+        A, B, Cc = e @ e, m @ e, m @ m - 1
+        disc = B * B - A * Cc
+        if disc < 0:
+            return None
+        return self.C[2] + (-B - np.sqrt(disc)) / A
+
+    def outline(self, n=48):
+        pts = np.array([self.point(t, ph)[:2] for t in np.linspace(-np.pi / 2, np.pi / 2, 13)
+                        for ph in np.linspace(0, 2 * np.pi, n, endpoint=False)])
+        return _hull(pts)
+
+
+class _Tube:
+    """A tapered tube from a to b (3D, page px) with radius ra at a and rb at b."""
+
+    def __init__(self, a, b, ra, rb):
+        self.a, self.b, self.ra, self.rb = np.asarray(a, float), np.asarray(b, float), ra, rb
+
+    def front_z(self, p, skip=0.0):
+        """z of the tube's near surface above page point p, or None off the tube (or within `skip` of a, as a
+        fraction of its length: where it grows out of the ribcage or pelvis)."""
+        d = self.b[:2] - self.a[:2]
+        L2 = float(d @ d)
+        s = 0.0 if L2 < 1e-9 else float(np.clip((np.asarray(p) - self.a[:2]) @ d / L2, 0, 1))
+        if s < skip:
+            return None
+        c = self.a + (self.b - self.a) * s
+        r = self.ra + (self.rb - self.ra) * s
+        dist = float(np.hypot(*(np.asarray(p) - c[:2])))
+        if dist >= r:
+            return None
+        return c[2] - r * np.sqrt(1 - (dist / r) ** 2)
+
+
+def _unit(v, fallback):
+    n = np.linalg.norm(v)
+    return v / n if n > 1e-6 else np.asarray(fallback, float)
+
+
+def figure3d(sh, joints, depth, head_r, feet=None, pressure=0.35, seed=None):
+    """The 3D figure construction (see figure's depth=). joints: 2D page px; depth: z per joint in px (negative =
+    nearer); feet: optional {'l_heel', 'l_toe', 'r_heel', 'r_toe': (x, y, z)}. Returns {'parts': {name: solid}}."""
+    rng = _rng(sh, seed)
+    s = lambda: int(rng.integers(1 << 30))
+    r = float(head_r)
+    J = {k: np.array([v[0], v[1], float(depth.get(k, 0.0))]) for k, v in joints.items()}
+    solids = {}
+    down = _unit(J['pelvis'] - J['neck'], (0, 1, 0)) if 'pelvis' in J and 'neck' in J else np.array([0.0, 1, 0])
+
+    def frame(l, rt):
+        X = _unit(J[l] - J[rt], (1, 0, 0)) if l in J and rt in J else np.array([1.0, 0, 0])
+        X = _unit(X - down * (X @ down), (1, 0, 0))
+        return X, np.cross(X, -down)
+    if 'chest' in J:
+        X, F = frame('l_shoulder', 'r_shoulder')
+        solids['ribcage'] = _Ellipsoid(J['chest'], X, down, F, *(k * r for k in RIBCAGE))
+    if 'pelvis' in J:
+        X, F = frame('l_hip', 'r_hip')
+        solids['pelvis'] = _Ellipsoid(J['pelvis'], X, down, F, *(k * r for k in PELVIS))
+    bones = []
+    for sd in 'lr':
+        for a, b, key in ((f'{sd}_shoulder', f'{sd}_elbow', 'upper_arm'), (f'{sd}_elbow', f'{sd}_hand', 'forearm'),
+                          (f'{sd}_hip', f'{sd}_knee', 'thigh'), (f'{sd}_knee', f'{sd}_foot', 'shin')):
+            if a in J and b in J:
+                ra, rb = (k * r for k in LIMB_R[key])
+                solids[f'{sd}_{key}'] = _Tube(J[a], J[b], ra, rb)
+                bones.append((f'{sd}_{key}', a, b, ra, rb))
+    margin = 0.12 * r
+    parent = {f'{sd}_{k}': ('ribcage' if k == 'upper_arm' else 'pelvis') for sd in 'lr' for k in ('upper_arm', 'thigh')}
+
+    def hidden(p, own):
+        skip = own if isinstance(own, (set, frozenset)) else {own}
+        own = own if isinstance(own, str) else None
+        for nm, so in solids.items():
+            if nm in skip:
+                continue
+            z = so.front_z(p[:2], 0.45) if own and parent.get(nm) == own else so.front_z(p[:2])
+            if z is not None and z < p[2] - margin:
+                return True
+        return False
+
+    def draw(pts3, own, pr, keep=None):
+        """Draw the runs of a 3D polyline that nothing nearer covers (and, with keep, that face us)."""
+        P = np.asarray(pts3, float)
+        ok = np.array([not hidden(p, own) for p in P])
+        if keep is not None:
+            ok &= np.asarray(keep, bool)
+        run = []
+        for p, v in zip(P, ok):
+            if v:
+                run.append(p[:2])
+            elif run:
+                if len(run) > 2:
+                    curve(sh, run, pr, seed=s())
+                run = []
+        if len(run) > 2:
+            curve(sh, run, pr, seed=s())
+
+    # ribcage and pelvis: outline, centre line down the front, and a line across the front
+    for nm, t0 in (('ribcage', -0.2), ('pelvis', -0.35)):
+        if nm not in solids:
+            continue
+        E = solids[nm]
+        hull = E.outline()
+        ring = np.vstack([hull, hull[:1]])
+        out3 = [np.r_[q, E.C[2]] for q in _resample(ring, 64)]
+        draw(out3, nm, pressure)
+        ts = np.linspace(-np.pi / 2, np.pi / 2, 40)
+        for mer in (0.0, np.pi):        # centre line down the front, and the spine when we see the back
+            draw([E.point(t, mer) for t in ts], nm, pressure * 0.6, keep=[E.faces_us(t, mer) for t in ts])
+        ph = np.linspace(-np.pi, np.pi, 80)
+        draw([E.point(t0, p) for p in ph], nm, pressure * 0.6, keep=[E.faces_us(t0, p) for p in ph])
+    if 'neck' in J and 'chest' in J:
+        line(sh, J['neck'][:2], J['chest'][:2], pressure * 0.6, seed=s())
+    for c, ends in (('neck', ('l_shoulder', 'r_shoulder')), ('pelvis', ('l_hip', 'r_hip'))):
+        for e in ends:      # collarbones and the hip line
+            if c in J and e in J:
+                line(sh, J[c][:2], J[e][:2], pressure * 0.5, overshoot=0.0, seed=s())
+    if 'chest' in J and 'pelvis' in J:
+        curve(sh, [J['chest'][:2], (J['chest'][:2] + J['pelvis'][:2]) / 2, J['pelvis'][:2]], pressure * 0.6, s())
+    # limbs: two sides of the tube, a cross-contour half way down, a ball at each joint, and a light gesture line
+    for nm, a, b, ra, rb in bones:
+        A, B = J[a], J[b]
+        d2 = B[:2] - A[:2]
+        n2 = np.array([-d2[1], d2[0]]) / max(np.hypot(*d2), 1e-6)
+        ts = np.linspace(0, 1, 14)
+        for sg in (-1, 1):
+            draw([np.r_[A[:2] + (B[:2] - A[:2]) * t + sg * n2 * (ra + (rb - ra) * t), A[2] + (B[2] - A[2]) * t]
+                  for t in ts], nm, pressure)
+        axis = _unit(B - A, (0, 1, 0))
+        u = _unit(np.cross(axis, (0, 0, 1)), (1, 0, 0))
+        v = np.cross(axis, u)
+        M = (A + B) / 2
+        rm = (ra + rb) / 2
+        ph = np.linspace(0, 2 * np.pi, 40)
+        ring = [M + rm * (u * np.cos(p) + v * np.sin(p)) for p in ph]
+        draw(ring, nm, pressure * 0.6, keep=[(u * np.cos(p) + v * np.sin(p))[2] < 0.05 for p in ph])
+        if abs(axis[2]) > 0.55:     # pointing at or away from us: the near end shows as a round cap
+            E, rE = (B, rb) if B[2] < A[2] else (A, ra)
+            draw([E + rE * (u * np.cos(p) + v * np.sin(p)) for p in ph], nm, pressure)
+    # a ball at the shoulders, elbows and knees as thick as the limb there, a small one at the hands and feet
+    for k, p in J.items():
+        if k in ('chest', 'pelvis', 'neck') or k.endswith('_hip'):
+            continue
+        touching = {nm for nm, a, b, ra, rb in bones if k in (a, b)}
+        rad = [ra if k == a else rb for nm, a, b, ra, rb in bones if k in (a, b)]
+        rk = max(rad) if rad and not k.endswith(('_hand', '_foot')) else 0.12 * r
+        ph = np.linspace(0, 2 * np.pi, 36)
+        draw([p + rk * np.array([np.cos(q), np.sin(q), 0.0]) for q in ph], touching, pressure * 0.7)
+    # feet: a wedge from the ankle to the heel and the toe
+    if feet:
+        for sd in 'lr':
+            ank, he, to = J.get(f'{sd}_foot'), feet.get(f'{sd}_heel'), feet.get(f'{sd}_toe')
+            if ank is None or he is None or to is None:
+                continue
+            he, to = np.asarray(he, float), np.asarray(to, float)
+            for p0, p1 in ((ank, he), (he, to), (to, ank)):
+                draw([p0 + (p1 - p0) * t for t in np.linspace(0, 1, 10)], f'{sd}_shin', pressure)
+    return {'parts': solids}
 
 
 # finger thickness (diameter) at the knuckle and at the tip, in palm lengths (wrist to middle knuckle)
