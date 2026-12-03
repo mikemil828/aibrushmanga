@@ -168,3 +168,10 @@ lit parapet beam, corner edge with a lit rim, the roof railing behind and the sl
 the drain pipe and the window with its doubled frame and mullion.
 Still weak: the far street's centre glow is greyer than the reference's paper glow, the walls are an even dot screen,
 sign glyphs only outlined, mirrored walkers from v1 on the near road.
+
+### v2 round 13 (2026-12-03)
+The glow down the street measured 0.04-0.07 darker than the reference near the vanishing point; with `LSRC=manga`
+the tone there is thinned by up to 30% (within 200 px of it), now within 0.02. v1's mirrored walkers on the near road
+(which sat beside the redrawn ones) are no longer drawn. Still weak: the walkers themselves are v1 hand shapes, pale
+and stiff beside the reference's; the centre lane is grey where the reference has dark wet asphalt; walls an even dot
+screen; sign glyphs only outlined.

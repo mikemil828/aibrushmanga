@@ -154,6 +154,7 @@ def level_map():
     # the warm glow down the street: paper toward the vanishing point
     d = np.hypot((XX - VP[0]) / 1.0, (YY - VP[1]) / 0.7)
     lv *= (0.45 + 0.55 * np.clip((d - 25) / 130, 0, 1) ** 0.6) * (build | road) + (~(build | road))
+    GLOW_D = d
     # shop fronts at street level: a lit room behind glass reads as paper with its contents in light tone; the
     # face's cut tone would turn it into patches
     Lsh = nd.gaussian_filter(L, 1.5)
@@ -257,6 +258,11 @@ def level_map():
     # pure paper only where the reference is white (Michael, round 3): everything lighter than its surroundings
     # but still coloured (the orange glow, lit rooms, a cream taxi roof) keeps at least a light tone, so the few
     # white places (tubes, the brightest windows, the heart of the glow) stand out as the brightest things
+    if NOHAND:
+        # round 13: the glow down the street measured 0.04-0.07 darker than the reference near the vanishing
+        # point; thin the tone there (the reference's own value still sets it, this only lifts it)
+        g13 = np.clip((200 - GLOW_D) / 170, 0, 1) ** 1.2
+        lv = lv * (1 - 0.3 * g13)
     lv = np.where(signs, lv, np.maximum(lv, paper_floor()))     # sign faces get their own tone in neon()
     lv[stripes] = np.minimum(lv[stripes], 0.07)                  # stripes: the street's brightest marks
     # the side crossings lie on the asphalt: the gaps between their stripes are dark road, so the stripes read as
@@ -1001,7 +1007,7 @@ def reflections(sh):
         sh.stroke([P(x, yy), P(x + 1, yy + 34)], pen='white', pressure=0.5, mode='white', taper=(0.3, 2.5),
                   seed=41000 + k)
         n += 1
-    for k in (0, 1):
+    for k in (() if NOHAND else (0, 1)):           # round 13: v1's mirrored walkers sat off the redrawn ones
         xl, yr, xr, yt = st.UMBRELLAS[k]
         x0, y0, x1, y1 = st.WALKERS[k]
         ax = y1 + 2
