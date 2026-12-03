@@ -161,3 +161,10 @@ the lit parapet beam (light tone between two G-pen edges, white rim on top), the
 roof railing behind and the slanted front railing, the two box outlines, and the window with its doubled frame and
 mullion. Tone stays the reference's. Still weak: the near left building has no hand pass like this yet, the walls are
 an even dot screen, sign glyphs only outlined.
+
+### v2 round 12 (2026-12-03)
+The near left building gets the same hand pass as the right (`near_left2`, `NL_*`, read from the redrawn reference):
+lit parapet beam, corner edge with a lit rim, the roof railing behind and the slanted front railing, the box edge,
+the drain pipe and the window with its doubled frame and mullion.
+Still weak: the far street's centre glow is greyer than the reference's paper glow, the walls are an even dot screen,
+sign glyphs only outlined, mirrored walkers from v1 on the near road.

@@ -920,6 +920,53 @@ def near_right2(sh):
     return n + 12
 
 
+# v2 round 12: the near left building read from the redrawn reference (reference px)
+NL_BEAM_TOP = [(22, 820), (290, 721)]
+NL_BEAM_BOT = [(40, 834), (290, 734)]
+NL_EDGE = [(289, 724), (300, 1080)]
+NL_WINDOW = [(62, 942), (235, 862), (240, 977), (92, 1075)]
+NL_MULLION = [(155, 905), (170, 1024)]
+NL_RAIL_FRONT = ([(20, 780), (235, 681)], [(28, 826), (235, 740)], 15)
+NL_RAIL_BACK = ([(88, 674), (235, 677)], [92, 110, 122, 135, 150, 165, 180, 192, 205, 220, 233], 724)
+NL_BOX = [(0, 622), (88, 626), (88, 800)]
+NL_PIPE = [(48, 824), (38, 812), (26, 816), (24, 840), (28, 1080)]
+
+
+def near_left2(sh):
+    n = 0
+    (r0, r1), xs, yb = NL_RAIL_BACK
+    sh.stroke(FR.pts([r0, r1]), pen=bar(2.6), taper=(0, 0), smooth=False, seed=47000); n += 1
+    for k, x in enumerate(xs):
+        sh.stroke(FR.pts([(x, 676), (x, yb)]), pen=bar(2.0), taper=(0, 0), smooth=False, seed=47010 + k); n += 1
+    top, bot, step = NL_RAIL_FRONT
+    t0, t1 = np.array(top, float); b0, b1 = np.array(bot, float)
+    for i, t in enumerate(np.arange(0, 1.0001, step / np.hypot(*(t1 - t0)))):
+        sh.stroke(FR.pts([t0 + (t1 - t0) * t, b0 + (b1 - b0) * t]), pen=bar(2.4), taper=(0, 0), smooth=False,
+                  seed=47100 + i); n += 1
+    sh.stroke(FR.pts(top), pen=bar(3.4), taper=(0, 0), smooth=False, seed=47200); n += 1
+    sh.stroke(FR.pts(NL_BOX), pen='g_pen', pressure=0.6, taper=(0, 0), smooth=False, seed=47300); n += 1
+    beam = FR.poly(NL_BEAM_TOP + NL_BEAM_BOT[::-1], smooth=0)
+    sh.fill(beam, mode='white'); tone(sh, beam, level=0.34, lpi=LPI); n += 1
+    sh.stroke(FR.pts(NL_BEAM_TOP), pen='g_pen', pressure=0.85, taper=(0, 0), smooth=False, seed=47400)
+    sh.stroke(FR.pts(NL_BEAM_BOT), pen='g_pen', pressure=0.6, taper=(0, 0), smooth=False, seed=47401)
+    a, b = np.array(NL_BEAM_TOP, float)
+    sh.stroke(FR.pts([a + (0, 3), b + (0, 3)]), pen='maru', pressure=0.6, mode='white', taper=(0.4, 0.4),
+              smooth=False, seed=47402)
+    sh.stroke(FR.pts(NL_EDGE), pen='g_pen', pressure=0.85, taper=(0, 0), smooth=False, seed=47410)
+    sh.stroke(FR.pts([(285, 740), (295, 1080)]), pen='maru', pressure=0.5, mode='white', taper=(0.4, 0.4),
+              smooth=False, seed=47411)
+    FR.line(sh, NL_PIPE, pen='g_pen', pressure=0.7, taper=(0, 0), seed=47420)
+    W_ = NL_WINDOW
+    for k in range(4):
+        sh.stroke(FR.pts([W_[k], W_[(k + 1) % 4]]), pen=bar(5), taper=(0, 0), smooth=False, seed=47500 + k)
+    inner = [(68, 946), (229, 871), (234, 971), (96, 1066)]
+    for k in range(4):
+        sh.stroke(FR.pts([inner[k], inner[(k + 1) % 4]]), pen='maru', pressure=0.5, taper=(0, 0), smooth=False,
+                  seed=47510 + k)
+    sh.stroke(FR.pts(NL_MULLION), pen=bar(4.5), taper=(0, 0), smooth=False, seed=47520)
+    return n + 12
+
+
 def reflections(sh):
     """The taxi and the two umbrellas on the crossing mirrored in the wet road: a lighter, broken copy."""
     n = 0
@@ -1077,6 +1124,7 @@ def draw(sh, parts=('base', 'sky', 'neon', 'ruled', 'cross', 'wires', 'furniture
         if 'ruled' in parts:
             if NOHAND:
                 out['near_right'] = near_right2(sh)
+                out['near_left'] = near_left2(sh)
             if not NOHAND:
                 out['near_left'] = near_left(sh)
                 out['windows'] = window_frames(sh)
