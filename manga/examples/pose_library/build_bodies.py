@@ -100,6 +100,8 @@ BODIES = {
          {'turn': 0.0, 'nod': -1.3, 'tilt': 0.0}),
     51: ('reach_to_viewer', 'reaching one hand toward us, arm foreshortened, leaning forward', 'auto'),
     52: ('sit_from_above', 'sitting on the floor, seen from directly above', 'auto'),
+    53: ('wave_three_quarter', 'three-quarter view waving: right hand raised beside her face, elbow out to the side '
+         'at shoulder height, the other arm out a little (a generated anime figure, examples/proportions)', 'auto'),
 }
 I = {k: i for i, k in enumerate(pose.BODY)}
 MAIN = list(range(14))

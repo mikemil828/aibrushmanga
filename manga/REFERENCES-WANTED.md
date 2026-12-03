@@ -33,6 +33,8 @@ Files in project files `manga/references/` (index in its README.md, all picks in
 | City street parts | Poles vanish, signals blob, side crossings blobby, reflection streaks weak | Utility pole with wires, traffic signal, crosswalk at a steep angle, wet road with neon reflections at night | 2026-12-01 |
 | Far side of the head in profile | Far cheek, side lock and back hair have no real form | Lost profile (two), strict profile with side lock, back view, five-view turnaround | 2026-12-03 |
 | Hands the library lacks | Only right hands, no foreshortened or holding poses beyond the 24 | Left hand back and fist, point at viewer, reach at viewer, hip, hair, book, cup, pen, clasped hands, two-hand katana grip | 2026-12-03 |
+| Long hair falling over the shoulders (no-reference girl) | Two flat slabs falling straight, no clumps or movement | A girl with long straight hair from the front and three-quarter: strands over the shoulders and behind, fringe with brows showing through | 2026-12-03 |
+| Arms and torso in a uniform | Tube arms with no elbow or wrist; torso a box; blouse folds guessed | A waist-up girl in a summer sailor uniform waving (one arm raised, one hanging), front and three-quarter | 2026-12-03 |
 
 Used so far: the hair sheet in `manga.hair`, the head angles in `examples/head_angles`, the hand poses in
 `examples/hand_poses` (with their colour versions, 2026-12-01).

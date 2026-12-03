@@ -66,6 +66,7 @@ CHEEK = [(0.82, HEAD['brow'], 0.55), (0.81, 0.45, 0.42), (0.76, 0.8, 0.22), (0.6
 JAW = [(0.69, 1.02, 0.02), (0.64, 1.16, 0.2), (0.5, 1.31, 0.4), (0.3, 1.43, 0.58), (0.13, 1.49, 0.7),
        (0.0, HEAD['chin'], 0.76)]
 RAMUS = (0.8, 0.8, -0.1)          # the back of the jaw rises from its corner to just under the ear
+EYE_DX, EYE_W, EYE_H = 0.42, 0.3, 0.29   # eye centre off the centre line, opening half-width and upper-lid height
 EYE_SPAN, EYE_OUT, EYE_SET, EYE_LOW = 65.0, 22.0, 1.1, 0.8  # opening half-width on the ball (deg), outward aim, depth, lower lid
 CHEEKBONE = 0.05     # how far the far cheekbone swells past the limb in a turn (in head radii)
 CHEEK_ROUND = 1.75    # how fully the cheek's cross-section rounds its corner (2 = a quarter ellipse)
@@ -204,7 +205,7 @@ def head(sh, c, r, turn=0.0, tilt=0.0, nod=0.0, pressure=0.35, draw=True, seed=N
     # ball and faces forward and a little outward (EYE_OUT), so the outer corner sits further back than the
     # inner one. Its outline on the page is the hull of the projected lids: an almond facing us, a wedge
     # opening toward the nose in profile, set back from the nose line by the socket's depth.
-    eye_dx, ex, ey = 0.42, 0.3, 0.29
+    eye_dx, ex, ey = EYE_DX, EYE_W, EYE_H
     out['eye_size'] = (ex * r, ey * r)
     span = np.deg2rad(EYE_SPAN)
     re = ex / np.sin(span)                                   # ball radius so the opening is 2 ex wide facing us
@@ -535,7 +536,7 @@ def _unit(v, fallback):
     return v / n if n > 1e-6 else np.asarray(fallback, float)
 
 
-def figure3d(sh, joints, depth, head_r, feet=None, pressure=0.35, seed=None, head=None, draw_it=True):
+def figure3d(sh, joints, depth, head_r, feet=None, pressure=0.35, seed=None, head=None, draw_it=True, limb_k=1.0):
     """The 3D figure construction (see figure's depth=). joints: 2D page px; depth: z per joint in px (negative =
     nearer); feet: optional {'l_heel', 'l_toe', 'r_heel', 'r_toe': (x, y, z)}; head: optional ((x, y), r, z), the
     head ball, which then hides what is behind it (it is not drawn here: see body()). With draw_it=False only the
@@ -565,7 +566,8 @@ def figure3d(sh, joints, depth, head_r, feet=None, pressure=0.35, seed=None, hea
         for a, b, key in ((f'{sd}_shoulder', f'{sd}_elbow', 'upper_arm'), (f'{sd}_elbow', f'{sd}_hand', 'forearm'),
                           (f'{sd}_hip', f'{sd}_knee', 'thigh'), (f'{sd}_knee', f'{sd}_foot', 'shin')):
             if a in J and b in J:
-                ra, rb = (k * r for k in LIMB_R[key])
+                lk = limb_k.get(key, 1.0) if isinstance(limb_k, dict) else limb_k
+                ra, rb = (k * r * lk for k in LIMB_R[key])
                 solids[f'{sd}_{key}'] = _Tube(J[a], J[b], ra, rb)
                 bones.append((f'{sd}_{key}', a, b, ra, rb))
     margin = 0.12 * r
@@ -676,8 +678,10 @@ def body(sh, b, pressure=0.35, seed=None):
     s = lambda: int(rng.integers(1 << 30))
     hc, hr = np.asarray(b['head_c'], float), float(b['head_r'])
     hz = float(b['joint_z'].get('head', b['joint_z'].get('neck', 0.0)))
-    args = (sh, b['joints'], b['joint_z'], hr)
-    kw = dict(feet=b.get('feet'), pressure=pressure, head=(hc, hr, hz))
+    # the body's volumes are sized by 'body_r' when the head was re-proportioned (manga.proportions.fit_body),
+    # and the limbs' thickness by 'limb_k' times that (a number, or {bone: factor}); otherwise both follow the head
+    args = (sh, b['joints'], b['joint_z'], float(b.get('body_r', hr)))
+    kw = dict(feet=b.get('feet'), pressure=pressure, head=(hc, hr, hz), limb_k=b.get('limb_k', 1.0))
     solids = figure3d(*args, draw_it=False, **kw)['parts']
     hd = None
     if b.get('head'):
