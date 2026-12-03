@@ -94,6 +94,28 @@ for x0, y0, x1, y1 in ((820, 140, 1184, 640), (0, 530, 190, 800)):
 PAGODA &= pv(nd.gaussian_filter(V, 8)) < 0.45
 PAGODA_BLACK = float(os.environ.get('PAGODA_BLACK', 0.08))
 BL = np.where(PAGODA, nd.gaussian_filter(Lp, 1.5) < PAGODA_BLACK, BL)
+# round 5: the hair. Blurred, its dark stipple between the strands turned into one black slab and its lit strands
+# into a grey tone. Now only the near-black strands are black (unblurred), the dark stipple stays a dark tone, and
+# the lit strands (the rim light across the white samurai's hair) are scraped to paper.
+HAIR_BLACK = float(os.environ.get('HAIR_BLACK', 0.14))
+HAIR_SHINE = float(os.environ.get('HAIR_SHINE', 0.80))
+HAIRZ = nd.binary_dilation(HAIR, iterations=int(4 * S)) & ~FACE
+_hl = nd.gaussian_filter(Lp, 1.2)
+BL = np.where(HAIRZ, big(_hl < HAIR_BLACK, 40), BL)
+HAIRO = nd.binary_dilation(HAIR, iterations=int(12 * S)) & ~FACE    # the hair with its outer (rim-lit) strands
+_darkhair = big(HAIRO & (_hl < 0.25), 200)
+# the strands inside the dark: thin light ridges scraped out of the black as white hair lines
+STRANDS = long_((Rl > float(os.environ.get('STRAND_RL', 0.05))) & HAIR & (nd.gaussian_filter(Lp, 3 * S) < 0.40), 14) & HAIR
+# rim-lit strands: light shapes beside the dark hair that touch it (not the sky's light clouds nearby)
+SHINE_D = float(os.environ.get('SHINE_D', 6))
+SHINE_MAX = float(os.environ.get('SHINE_MAX', 20000))
+_lt = HAIRO & (_hl > HAIR_SHINE) & nd.binary_dilation(_darkhair, iterations=int(8 * S))
+_lab, _n = nd.label(_lt)
+_touch = np.unique(_lab[nd.binary_dilation(_darkhair, iterations=int(4 * S)) & _lt])
+_sz = nd.sum(_lt, _lab, np.arange(1, _n + 1))
+SHINE = big(_lt & nd.binary_dilation(_darkhair, iterations=int(SHINE_D * S)), 30)
+# the loose rim-lit strands out over the sky: light ridges (strand-shaped), not light patches
+SHINE |= long_((Rl > float(os.environ.get('RIM_RL', 0.06))) & HAIRO & ~_darkhair & (_hl > 0.70), 20) & HAIRO
 SKINZ = SKIN & (VP > 0.45) & ~ROBE                      # lit skin (faces, arms, hands, feet)
 TREE = pm(P['tree'])
 FIG = FACE | SKINZ | ROBE                               # where the figures' paper point holds
@@ -109,7 +131,11 @@ FIGZ = nd.binary_dilation(FIG | FACE | HAIR, iterations=int(4 * S))
 _dk = nd.gaussian_filter(Lp, 0.7)
 FLINES = big((_dk < 0.55) & FIGZ & ~HAIR & ~ROBE, 30)
 # hair: only the near-black strands and masses, so the dark-stippled gaps between strands stay tone
-FLINES |= big((_dk < 0.30) & HAIR, 30)
+# round 5: only line-shaped dark in the hair (the near-black strands), not the whole dark mass: taken whole, it
+# inked the hair as one black slab whatever the tone under it did
+FLINES |= big((_dk < 0.30) & HAIR & (Rd > float(os.environ.get('HAIR_RIDGE', 0.08))), 30)
+# round 5: the rim-lit strands outside the hair mass keep their dark outlines
+FLINES |= big((_dk < 0.40) & nd.binary_dilation(HAIR, iterations=int(12 * S)) & ~HAIR & ~FACE & (Rd > 0.06), 30)
 # the white robe: its fold shadows are stippled, so only real (ridge-shaped) lines count there
 FLINES |= big((_dk < 0.50) & (Rd > 0.05) & ROBE & ~nd.binary_dilation(HAIR, iterations=3), 40)
 LINES &= ~FIGZ
@@ -126,6 +152,8 @@ BL &= ~BANDS; GLINT &= ~BANDZ                 # the fascia and ridge lines stay
 TILES = {n: r4.roof_tiles(n) for n in r4.ROOFS}
 DISCS = {n: r4.roof_discs(n) for n in r4.ROOFS}
 TILE_TONE = float(os.environ.get('TILE_TONE', 0.3))
+EYE_LOWER = [(504.5, 466), (508, 473), (514, 476.5), (521, 476.5)]
+EYE_PUPIL = (518.5, 470.5, 2.6)
 TILE_P = float(os.environ.get('TILE_P', 0.6))
 SPARK_LINES = os.environ.get('SPARK_LINES', '1') == '1'
 
@@ -234,7 +262,7 @@ def draw(sh):
         sh.fill(full(BL))
         # 3. white strands and highlights scraped out of the dark
         gl = nd.gaussian_filter(GLINT.astype(np.float32), 0.8) > 0.35
-        sh.fill(full(gl), mode='white')
+        sh.fill(full(gl | SHINE | STRANDS), mode='white')
         # 3a. round 4: flower silhouettes in the crown, spark spikes and core
         sh.fill(full(FLOWERZ), mode='white')
         _si = Image.new('L', (PW, PH), 0); _sdr = ImageDraw.Draw(_si)
@@ -273,6 +301,12 @@ def draw(sh):
                             continue
                         sh.stroke(FR.pts(pts[run]), pen='g_pen', pressure=0.55 if side > 0 else 0.3,
                                   taper=(1.0, 2.5))
+        # 4a0. round 5: the shouting samurai's near eye, drawn by hand (read at 12x): the traced lower lid broke up
+        # and the pupil was lost
+        with sh.part('figures'):
+            sh.stroke(FR.pts(geom.catmull(np.array(EYE_LOWER, float), 8)), pen='maru', pressure=0.45, taper=(1.5, 1.5))
+            ex, ey, er = EYE_PUPIL
+            sh.fill(full(((XX - ex * S) ** 2 + (YY - ey * S) ** 2) <= (er * S) ** 2))
         # 4a'. the speed arcs: a white streak with a thin line on each side, tapered at both ends
         with sh.part('effects'):
             for A in ARCS:

@@ -54,3 +54,11 @@ stone lantern; kept in project files, not in the repo; see `round4.py`):
   radial lines before.
 - The lantern: the panes are paper in a double frame of straight ruled sides with a lattice. The stone near them
   is lit. Inside the lantern only long traced lines are kept, so the black junk is gone.
+
+Round 5 (the heads):
+- Hair: only the near-black, line-shaped strands are black. Before, the whole dark mass was taken as ink and came
+  out as one black slab. The dark stipple between strands is now a dark tone, and the light strands inside the
+  dark are scraped out as white lines. The white samurai's rim-lit strands over the sky are found as light ridges
+  next to the hair and kept as paper.
+- The shouting samurai's near eye: its lower lid and pupil are drawn by hand. The traced lid broke up, and the
+  pupil was lost.
