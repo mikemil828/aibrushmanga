@@ -73,6 +73,12 @@ All in `manga/examples/`, each with its own README:
 Every pull request merged into `main` gets a GitHub release (patch bump by default; label a PR `release:minor`,
 `release:major` or `release:skip` to change that). See [Releases](https://github.com/mikemil828/aibrushmanga/releases).
 
+- **Body pose library.** 52 whole-body poses (standing from five sides, walking, running, jumping, sitting,
+  kneeling, lying, fighting and sword poses, carrying, body language, high and low cameras) read from Krea 2 reference
+  photos by DWPose and MediaPipe into `manga/pose_library/bodies.json`, with depth and the head's angle;
+  `b = pose.body_pose('run_side', at=(500, 700), torso=180)` gives the joints for `sketch.figure(sh, b['joints'],
+  b['head_r'])` and the head for `sketch.head`. See `manga/examples/pose_library/bodies.png`. `pose.detect_body` reads
+  a body from any photo.
 - **Generated references.** 38 colour + manga reference pairs made with ComfyUI (Krea 2 photo, then a manga img2img pass that
   lines up with it): leaves, canopy, rocks, far signs, a taxi from three angles, soft cloth, poles, signals, crossings, wet
   road, left hands and new hand poses, and the far side of the head. Kept in the project files under `manga/references/`;

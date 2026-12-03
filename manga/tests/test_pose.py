@@ -176,3 +176,61 @@ def test_steep_nod_outline_has_no_spikes(turn, nod):
     ok = np.linalg.norm(seg, axis=1) > 0.01
     turns = np.abs((np.diff(ang[ok]) + np.pi) % (2 * np.pi) - np.pi)
     assert (turns > np.deg2rad(150)).sum() == 0
+
+
+# ---- body pose library ----
+
+def test_body_library_poses():
+    names = pose.body_poses()
+    assert len(names) == 52 and 'run_side' in names and 'stand_back' in names
+    for n in names:
+        b = pose.body_pose(n)
+        assert {'neck', 'chest', 'pelvis', 'l_hand', 'r_foot'} <= set(b['joints'])
+        assert np.allclose(b['joints']['pelvis'], 0, atol=1e-6)
+        assert set(b['depth']) == set(b['points'])
+        assert 8 < b['head_r'] < 30
+        assert b['head'] is None or {'turn', 'nod', 'tilt'} == set(b['head'])
+    assert pose.body_pose('stand_back')['head'] is None
+    with pytest.raises(KeyError):
+        pose.body_pose('cartwheel')
+
+
+def test_body_pose_units_and_placement():
+    b = pose.body_pose('stand_front')
+    assert np.linalg.norm(b['joints']['neck'] - b['joints']['pelvis']) == pytest.approx(100, abs=1)
+    p = pose.body_pose('stand_front', at=(300, 500), torso=150)
+    assert np.allclose(p['joints']['pelvis'], (300, 500))
+    assert np.linalg.norm(p['joints']['neck'] - p['joints']['pelvis']) == pytest.approx(150, abs=1.5)
+    assert p['head_r'] == pytest.approx(b['head_r'] * 1.5)
+    # standing: the head is above the neck, the feet below the knees
+    assert p['head_c'][1] < p['joints']['neck'][1] < p['joints']['pelvis'][1] < p['joints']['l_knee'][1] \
+        < p['joints']['l_foot'][1]
+
+
+def test_body_pose_mirror():
+    b, m = pose.body_pose('wave'), pose.body_pose('wave', mirror=True)
+    # her raised right hand becomes a raised left hand on the other side of the page
+    assert np.allclose(m['points']['l_wrist'], b['points']['r_wrist'] * [-1, 1])
+    assert m['head']['turn'] == -b['head']['turn'] and m['head']['tilt'] == -b['head']['tilt']
+    assert m['depth']['l_wrist'] == b['depth']['r_wrist']
+
+
+def test_body_side_view_faces_left():
+    b = pose.body_pose('stand_side')
+    assert b['head']['turn'] == -1.0
+    assert b['points']['nose'][0] < b['joints']['neck'][0]
+
+
+def test_from_openpose_body():
+    J = {'canvas_width': 100, 'canvas_height': 200,
+         'people': [{'pose_keypoints_2d': sum(([float(i), float(2 * i), 1.0] for i in range(17)), []) + [0, 0, 0]}]}
+    r = pose.from_openpose(J)
+    assert r['body'].shape == (18, 2)
+    assert r['body'][3].tolist() == [3, 6] and np.isnan(r['body'][17]).all()
+
+
+def test_body_figure_draws():
+    sh = Sheet(500, 700)
+    b = pose.body_pose('run_side', at=(250, 350), torso=120)
+    sketch.figure(sh, b['joints'], b['head_r'], seed=1)
+    sketch.head(sh, b['head_c'], b['head_r'], seed=1, **b['head'])
