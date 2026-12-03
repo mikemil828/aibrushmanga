@@ -379,7 +379,7 @@ def base(sh):
         walls = (build | fg) & ~signs & ~back & ~road
         lay(sh, ~walls, lv)
         lw = np.where(walls, lv, 0)
-        tone(sh, upm(walls), level=up(lw), lpi=LPI, kind=wk, grain_mm=float(os.environ.get('GRAIN', 0.35)))
+        tone(sh, upm(walls), level=up(lw), lpi=LPI, kind=wk, grain_mm=float(os.environ.get('GRAIN', 0.2)))
     sh.fill(upm(blk))
     return lv, blk
 

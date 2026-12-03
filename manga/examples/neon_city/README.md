@@ -206,3 +206,9 @@ snap it is thresholded to 1-bit. The city walls use it at 0.35 mm spacing (fragm
 files manga/city/v2r17/stipple-test.png). Sky, road and signs keep the dot screen.
 Still weak: the walls' floor bands and horizontal seams are thinner than the reference's, sign glyphs only outlined,
 the walkers' reflections faint.
+
+### v2 round 18 (2026-12-03)
+Michael: 0.35 mm stipple looked too grainy. Tested 0.15 / 0.20 / 0.25 mm on the same wall fragment and as 1-bit at
+600 dpi (coverage within 0.015 of the level at all three). 0.15 mm is under 2 px on the 8 px/mm screen draft and
+shows a grid there; at 600 dpi its dots are about 2.5 px, near the printer's limit. 0.20 mm is now the default
+(`GRAIN=0.15` to try the finer one).
