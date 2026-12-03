@@ -154,3 +154,10 @@ back the shop fronts' frames and mullions without the drips, 0.85 brings the dri
 is the reference's coverage without the x0.95 and 0.76 cap (they read too light beside the reference).
 Still weak: the near right building has lost its railing, window frame and box edges (the drip filter removes them
 there and the ruled edges miss them), the walls are an even dot screen, sign glyphs only outlined.
+
+### v2 round 11 (2026-12-03)
+The near right building is drawn by hand again, this time read from the redrawn reference (`near_right2`, `NR_*`):
+the lit parapet beam (light tone between two G-pen edges, white rim on top), the corner edge with a lit rim, the
+roof railing behind and the slanted front railing, the two box outlines, and the window with its doubled frame and
+mullion. Tone stays the reference's. Still weak: the near left building has no hand pass like this yet, the walls are
+an even dot screen, sign glyphs only outlined.
