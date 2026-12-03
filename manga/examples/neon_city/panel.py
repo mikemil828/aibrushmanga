@@ -255,6 +255,9 @@ def level_map():
         lv[gapm] = np.maximum(qd[gapm], 0.5)
         bn = smooth(nd.gaussian_filter(L, 2.0) < BLACK, 1.5) & near
         blk = (blk & ~near) | bn
+        # round 14: the wet asphalt the reference draws solid (dense black stipple, value < 0.17) is black here too
+        # smeared downward first, so its edges are the reflections' vertical streaks, not ragged holes
+        blk = blk | (rd & smooth(nd.gaussian_filter(L, (12, 1.5)) < 0.17, 1.5) & ~cw)
     # pure paper only where the reference is white (Michael, round 3): everything lighter than its surroundings
     # but still coloured (the orange glow, lit rooms, a cream taxi roof) keeps at least a light tone, so the few
     # white places (tubes, the brightest windows, the heart of the glow) stand out as the brightest things
@@ -612,16 +615,30 @@ def taxi2(sh):
 def umbrellas(sh):
     n = 0
     dark = nd.gaussian_filter(L, 0.8) < 0.2
+    if NOHAND:      # round 14: the redrawn figures are solid ink in the raw reference; its blur thinned them
+        dark = nd.gaussian_filter(RAWL, 1.0) < 0.38
     for k, (x0, y0, x1, y1) in enumerate(st.WALKERS):
         m = np.zeros((RH, RW), bool)
         m[y0:y1, x0:x1] = dark[y0:y1, x0:x1]
+        if NOHAND:
+            lab_, n_ = nd.label(m)
+            if n_:
+                m = lab_ == (1 + int(np.argmax(nd.sum(m, lab_, range(1, n_ + 1)))))
+            w_ = x1 - x0
+            m[:, :int(x0 + 0.12 * w_)] = False; m[:, int(x1 - 0.12 * w_):] = False
+            m = nd.binary_opening(m, iterations=2)       # cut the thin joins to the stripe gaps and reflections
+            lab_, n_ = nd.label(m)
+            if n_:
+                m = lab_ == (1 + int(np.argmax(nd.sum(m, lab_, range(1, n_ + 1)))))
+            m = nd.binary_fill_holes(nd.binary_closing(m, iterations=2))
         m = smooth(nd.binary_opening(m), 0.8)
         sh.fill(upm(m))
         n += 1
     for k, (xl, yr, xr, yt) in enumerate(st.UMBRELLAS):
         # drawn a little larger than the reference's (they read as dots otherwise), grown about the shaft top
         c = (xl + xr) / 2
-        xl, xr, yt = c + (xl - c) * 1.25, c + (xr - c) * 1.25, yr + (yt - yr) * 1.3
+        g_ = 1.0 if NOHAND else 1.25      # v2: the redrawn umbrellas are already large enough
+        xl, xr, yt = c + (xl - c) * g_, c + (xr - c) * g_, yr + (yt - yr) * (1.1 if NOHAND else 1.3)
         w, h = xr - xl, yr - yt
         xc = (xl + xr) / 2
         top = [(xl, yr), (xl + 0.12 * w, yt + 0.4 * h), (xc, yt), (xr - 0.12 * w, yt + 0.4 * h), (xr, yr)]
@@ -637,7 +654,8 @@ def umbrellas(sh):
         edge.append(rim[-1])
         dome = geom.catmull(np.array(top, float), 6).tolist() + edge[::-1]
         sh.fill(FR.poly(dome, smooth=0), mode='white')
-        tone(sh, FR.poly(dome, smooth=0), level=0.1, lpi=LPI)
+        if not NOHAND:                     # v2: paper domes, as in the reference
+            tone(sh, FR.poly(dome, smooth=0), level=0.1, lpi=LPI)
         FR.line(sh, top, pen='maru', pressure=0.55, taper=(0.1, 0.1), seed=32000 + k)
         FR.line(sh, edge, pen='maru', pressure=0.4, taper=(0.1, 0.1), seed=32100 + k)
         for i in range(1, nr):

@@ -175,3 +175,11 @@ the tone there is thinned by up to 30% (within 200 px of it), now within 0.02. v
 (which sat beside the redrawn ones) are no longer drawn. Still weak: the walkers themselves are v1 hand shapes, pale
 and stiff beside the reference's; the centre lane is grey where the reference has dark wet asphalt; walls an even dot
 screen; sign glyphs only outlined.
+
+### v2 round 14 (2026-12-03)
+Umbrella walkers: the figures come from the raw redrawn reference (blur 1, < 0.38), trimmed to the middle of each
+walker box and opened, so the largest solid figure is kept and the stripe gaps and reflections no longer join it;
+the umbrellas are drawn at the reference's size as paper domes. The near wet road is black where the reference is
+(value < 0.17 after a downward smear, so its edges are the reflections' streaks). Fixed an ordering bug that wiped
+this black. Still weak: the centre lane between the crossings is lighter than the reference, the walkers have no
+legs or reflections, walls an even dot screen, sign glyphs only outlined.
