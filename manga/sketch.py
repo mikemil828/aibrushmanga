@@ -123,7 +123,8 @@ def head(sh, c, r, turn=0.0, tilt=0.0, nod=0.0, pressure=0.35, draw=True, seed=N
     turn  -- -1..1, how far the face turns to the viewer's right: sin of the angle (0 = facing us,
              0.5 = 30 degrees, 0.71 = a true three-quarter, 1 = profile facing right).
     tilt  -- degrees the head leans (positive = clockwise on the page).
-    nod   -- -1..1, positive looks down (up to 30 degrees): feature lines bow downward round the face.
+    nod   -- -2..2 in units of 30 degrees, positive looks down (1 = 30 degrees, 2 = 60): feature lines bow
+             downward round the face; past 1 the jaw outline turns to run across the page.
 
     Returns a dict of constructed points for inking: 'eye_l', 'eye_r' (centres, viewer's left/right),
     'eye_size' (rx, ry) facing us and 'eye_size_l', 'eye_size_r' foreshortened by the turn, 'eye_vis_l',
@@ -139,7 +140,7 @@ def head(sh, c, r, turn=0.0, tilt=0.0, nod=0.0, pressure=0.35, draw=True, seed=N
     """
     c = np.asarray(c, float)
     yaw = np.arcsin(np.clip(turn, -1.0, 1.0))
-    pitch = np.deg2rad(30.0) * float(np.clip(nod, -1, 1))
+    pitch = np.deg2rad(30.0) * float(np.clip(nod, -2, 2))
     roll = np.deg2rad(tilt)
     cy, sy, cp, sp, cr, sr = np.cos(yaw), np.sin(yaw), np.cos(pitch), np.sin(pitch), np.cos(roll), np.sin(roll)
     # the head turns about the neck, not the cranium centre: pivot a little below and behind it
@@ -195,7 +196,8 @@ def head(sh, c, r, turn=0.0, tilt=0.0, nod=0.0, pressure=0.35, draw=True, seed=N
         t = np.linspace(0, 2 * np.pi, 33)
         # a little egg: wider at the top
         shape = ec + np.outer(a * np.cos(t) * (1 - 0.25 * np.sin(t)), hdir) + np.outer(b * np.sin(t), [0, 1, 0])
-        ear_vis = facing(n_side) > -0.35
+        # (past a 30-degree nod the far ear drops behind the jaw sooner)
+        ear_vis = facing(n_side) > -0.35 + 0.3 * float(np.clip(abs(nod) - 1, 0, 1))
         out['ear_' + e] = tuple(proj(ec)[0]) if ear_vis else None
         out['ear_shape_' + e] = [tuple(p) for p in proj(shape)[0]] if ear_vis else None
     # eyes: each is an eyeball set into its socket behind the face surface. The opening (lids) lies on the
@@ -317,8 +319,20 @@ def head(sh, c, r, turn=0.0, tilt=0.0, nod=0.0, pressure=0.35, draw=True, seed=N
         # the nose and lips and the full cross-section would hide them.
         th0 = np.deg2rad(45 + 45 * np.clip((abs(turn) - 0.75) / 0.2, 0, 1))
         th = np.linspace(th0, np.pi / 2, 24)
+        # past a 30-degree nod the jaw runs across the page, not down it, and its outline is the lowest point
+        # of each cross-section, not the one furthest out to the side: lean the search direction from "out"
+        # toward the contour's own outward normal on the page (no change up to a 30-degree nod)
+        w_nod = float(np.clip(abs(nod) - 1, 0, 1))
+        cpage = proj(contour * np.array([1.0 if far == 'r' else -1.0, 1, 1]))[0]
+        tang = np.gradient(cpage, axis=0)
+        nrm_p = np.stack([tang[:, 1], -tang[:, 0]], 1)
+        nrm_p /= np.maximum(np.linalg.norm(nrm_p, axis=1, keepdims=True), 1e-9)
+        face_c = proj([0.0, HEAD['nose'], 0.0])[0]
+        nrm_p *= np.sign(((cpage - face_c) * nrm_p).sum(1, keepdims=True) + 1e-12)
         limb = []
-        for xe, ye, ze in contour:
+        for i_c, (xe, ye, ze) in enumerate(contour):
+            dirn = (1 - w_nod) * right * s_out + w_nod * nrm_p[i_c]
+            dirn = dirn / max(np.linalg.norm(dirn), 1e-9)
             # the cheek rounds toward the face's broad front, not toward the nose and lips (those would put
             # lumps in the cheek): a smooth front depth
             zf = np.interp(ye, [HEAD['brow'], HEAD['eye'], HEAD['mouth'], HEAD['chin']], [0.97, 0.94, 0.88, 0.76])
@@ -329,7 +343,7 @@ def head(sh, c, r, turn=0.0, tilt=0.0, nod=0.0, pressure=0.35, draw=True, seed=N
             cand = np.stack([sxf * w * u, np.full_like(th, ye),
                              ze + (zf - ze) * (1 - u ** CHEEK_ROUND) ** (1 / CHEEK_ROUND)], 1)
             q = proj(cand)[0]
-            limb.append(q[np.argmax((q - c) @ right * s_out)])
+            limb.append(q[np.argmax((q - c) @ dirn)])
         sides[far] = np.array(limb)
         # near profile, and nodding, the jaw corner drops behind the cheek: there keep the outer envelope
         down = np.array([-sr, cr])
@@ -342,7 +356,8 @@ def head(sh, c, r, turn=0.0, tilt=0.0, nod=0.0, pressure=0.35, draw=True, seed=N
         # lumps of lip out of a hollow cheek (a manga simplification).
         near_profile = th0 > np.deg2rad(60) or abs(nod) > 0.3
         if near_profile:
-            ou = env
+            # past a 30-degree nod the outline is no longer a function of height: ease off the envelope
+            ou = (1 - w_nod) * env + w_nod * ou
         else:
             # the jaw corner's sudden depth leaves a small knot in the limb: ease it out
             k = np.ones(7) / 7
@@ -358,6 +373,31 @@ def head(sh, c, r, turn=0.0, tilt=0.0, nod=0.0, pressure=0.35, draw=True, seed=N
         nose_tip = (abs(turn) > 0.5) & (ys_c > HEAD['nose'] - 0.12) & (ys_c < HEAD['nose'] + 0.05)
         use_prof = ((prof2 - cheek) @ right * s_out > 0) & (near_profile | nose_tip)
         sides[far] = np.where(use_prof[:, None], prof2, cheek)
+        if w_nod > 0:
+            # the jaw corner's kink, and the switch between cheek and profile, throw spikes and retraces off the
+            # outline once the jaw runs across the page. A silhouette seen from the face's middle sweeps round
+            # one way: keep only the points that carry the sweep on, then a running median smooths the rest
+            Fs = sides[far]
+            a = np.unwrap(np.arctan2(*(Fs - face_c)[:, ::-1].T))
+            sgn = np.sign(a[-1] - a[0]) or 1.0
+            keep, best = [], -np.inf
+            for i_f, ai in enumerate(a * sgn):
+                if ai >= best:
+                    keep.append(i_f)
+                    best = ai
+            Fs = Fs[keep] if len(keep) > 3 else Fs
+            pad = np.pad(Fs, ((3, 3), (0, 0)), mode='edge')
+            sides[far] = np.median(np.stack([pad[i:i + len(Fs)] for i in range(7)]), 0)
+    if nod > 1:
+        # looking far down, the jaw corner (set back in the head) rises on the page above the cheek in front of
+        # it and leaves a hook at each end of the outline: the cheek above it is inside the face by then, so
+        # start each side at its highest point on the page
+        for e in 'lr':
+            hs = (sides[e] - c) @ np.array([-sr, cr])
+            hs = hs[:2 * len(hs) // 3]
+            # the last point that is (nearly) as high as the highest: the cheek top and the jaw corner tie
+            k0 = int(np.nonzero(hs <= hs.min() + 0.03 * r)[0][-1]) if len(hs) > 3 else 0
+            sides[e] = sides[e][k0:]
     out['jaw'] = [tuple(p) for p in sides['l']] + [tuple(p) for p in sides['r'][::-1]]
     # the head's own projection, for building more on it (hair, features) in head units: x across, y down,
     # z toward the viewer, cranium radius 1; and whether a surface normal faces the viewer

@@ -15,7 +15,8 @@ def _pts(h):
     return {k: h[k] for k in ('eye_l', 'eye_r', 'nose', 'chin')}
 
 
-@pytest.mark.parametrize('turn,nod,tilt', [(0, 0, 0), (-0.5, 0.3, 0), (0.7, -0.6, 8), (0.3, 0.8, -12)])
+@pytest.mark.parametrize('turn,nod,tilt', [(0, 0, 0), (-0.5, 0.3, 0), (0.7, -0.6, 8), (0.3, 0.8, -12),
+                                           (0, -1.5, 0), (0, 1.6, 5), (-0.3, -1.8, 0)])
 def test_head_params_reads_the_engine_head_back(turn, nod, tilt):
     h = sketch.head(None, (500, 400), 120, turn=turn, nod=nod, tilt=tilt, draw=False)
     p = pose.head_params(**_pts(h))
@@ -136,7 +137,7 @@ def test_head_library_loads_and_mirrors():
     for n in names:
         h = pose.head_pose(n)
         assert set(h['head']) == {'turn', 'nod', 'tilt'}
-        assert -0.11 <= h['head']['turn'] <= 1 and -1 <= h['head']['nod'] <= 1
+        assert -0.11 <= h['head']['turn'] <= 1 and -2 <= h['head']['nod'] <= 2
         mid = (h['points']['eye_l'] + h['points']['eye_r']) / 2
         assert np.allclose(mid, 0, atol=0.2) and abs(np.linalg.norm(h['points']['chin']) - 100) < 0.5
     m = pose.head_pose('turn_tilt', mirror=True)
@@ -162,3 +163,16 @@ def test_library_head_builds():
     for n in pose.head_poses():
         b = sketch.head(sh, (200, 180), 70, draw=False, **pose.head_pose(n)['head'])
         assert b['chin'][1] > 180
+
+
+@pytest.mark.parametrize('turn', [0, 0.45, 0.85])
+@pytest.mark.parametrize('nod', [-2, -1.5, 1.5, 2])
+def test_steep_nod_outline_has_no_spikes(turn, nod):
+    # past 30 degrees the jaw runs across the page; its outline must stay a smooth line (no hooks, no spikes)
+    h = sketch.head(None, (0, 0), 1.0, turn=turn, nod=nod, draw=False)
+    J = np.array(h['jaw'])
+    seg = np.diff(J, axis=0)
+    ang = np.arctan2(seg[:, 1], seg[:, 0])
+    ok = np.linalg.norm(seg, axis=1) > 0.01
+    turns = np.abs((np.diff(ang[ok]) + np.pi) % (2 * np.pi) - np.pi)
+    assert (turns > np.deg2rad(150)).sum() == 0

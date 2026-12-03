@@ -346,7 +346,7 @@ six-angle sheet, the forest path, the cherry-blossom girl) and grouped by stage.
   irises read from line art.
 - `examples/hand_poses/`: six hand poses (open palm, relaxed, peace sign, pointing, fist, holding a pencil),
   re-inked from Michael's reference: the reference's lines as pen strokes, cast shadows as one stipple step.
-- `examples/pose_library/`: the hand and head pose libraries. `demo.py` draws all 24 hand poses as construction plus ink (`library.png`) and all 21 heads as construction (`heads.png`), the sheets to pick a pose from; `build.py PHOTO_DIR` rebuilds `hands.json` from Krea reference photos (MediaPipe joints and depth, checked against DWPose; poses where the two disagree are left out); `build_heads.py PHOTO_DIR` rebuilds `heads.json` (DWPose and MediaPipe angles averaged; profiles and nods past 30 degrees set by eye, marked `by_eye`).
+- `examples/pose_library/`: the hand and head pose libraries. `demo.py` draws all 24 hand poses as construction plus ink (`library.png`) and all 21 heads as construction (`heads.png`), the sheets to pick a pose from; `build.py PHOTO_DIR` rebuilds `hands.json` from Krea reference photos (MediaPipe joints and depth, checked against DWPose; poses where the two disagree are left out); `build_heads.py PHOTO_DIR` rebuilds `heads.json` (DWPose and MediaPipe angles averaged; profiles set by eye, marked `by_eye`).
 - `examples/pose_construction/`: hands and heads from joints and angles instead of tracing: one marked open hand
   bent into five poses (`pose.curl`, `sketch.hand`, `hand.ink`), and the head-angle sheet's faces read back as
   `sketch.head` angles from four marked points and from the detector (see its README).

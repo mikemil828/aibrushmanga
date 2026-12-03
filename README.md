@@ -78,7 +78,8 @@ Every pull request merged into `main` gets a GitHub release (patch bump by defau
   centre, size)` feeds `sketch.hand` directly. See `manga/examples/pose_library/library.png`.
 - **Head pose library.** 21 head angles (front to profile, looking down and up, leaning, seen from above and below)
   read from reference photos into `manga/pose_library/heads.json`; `sketch.head(sh, c, r,
-  **pose.head_pose('three_quarter_down')['head'])`. See `manga/examples/pose_library/heads.png`.
+  **pose.head_pose('three_quarter_down')['head'])`. See `manga/examples/pose_library/heads.png`. `sketch.head` now
+  nods up to 60 degrees (`nod` -2..2; heads up to 30 degrees draw exactly as before).
 - **Hair, head angles and hands (#16).** Michael's hair, head-angle and hand references in
   `manga/references/`; `manga.hair` (hair as flow: stipple steps, strands, white slivers); two new examples,
   `head_angles` (six angles of one girl) and `hand_poses` (six hands). `manga.pose` (hand joints and head angles

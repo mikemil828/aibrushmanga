@@ -8,8 +8,8 @@ project files manga/pose-construction/krea-head-prompts.md). Needs mediapipe.
 Each head is read by both readers: DWPose's face points from the JSON and MediaPipe's from the photo, each
 through head_params() with its own level taken from H01 (the front face). Where both read the angle, the value is
 their mean. The reader can't measure every angle, so some values are set by eye from the photo and
-'by_eye' names those. That covers a profile, where turn stops at 0.9 and a strong nod shows up as tilt, and a
-nod past the engine head's 30 degrees. Every head turns toward the viewer's right, as sketch.head's turn does.
+'by_eye' names those. That covers a profile, where turn stops at 0.9 and a strong nod shows up as tilt. Nod is in
+units of 30 degrees, up to 2 (60 degrees), as sketch.head takes it. Every head turns toward the viewer's right, as sketch.head's turn does.
 A photo turned the other way is mirrored, which flips the sign of its tilt too. 'points' keeps the four points
 the angle was read from (eye centres as seen, nose tip, chin), with the eye midpoint at (0, 0) and the eye-to-chin
 length 100.
@@ -41,12 +41,12 @@ HEADS = {
     9: ('down', 'facing us, looking down', {}),
     10: ('down_more', 'facing us, looking down further, top of the head showing', {}),
     11: ('three_quarter_down', 'turned about 25 degrees and looking down', {}),
-    12: ('three_quarter_bowed', 'turned almost to profile, head bowed steeply', {'turn': 0.85, 'nod': 1.0, 'tilt': 0.0}),
+    12: ('three_quarter_bowed', 'turned almost to profile, head bowed steeply', {'turn': 0.85, 'nod': 1.5, 'tilt': 0.0}),
     13: ('up_slight', 'facing us, chin raised a little', {}),
-    14: ('up', 'facing us, looking up (30 degrees)', {}),
+    14: ('up', 'facing us, looking up', {}),
     15: ('up_steep', 'facing us, head tipped far back, underside of the jaw showing', {}),
     16: ('three_quarter_up', 'turned about 55 degrees and looking up', {}),
-    17: ('profile_up', 'full profile, looking up', {'turn': -1.0, 'nod': -1.0, 'tilt': 0.0}),
+    17: ('profile_up', 'full profile, head tipped back', {'turn': -1.0, 'nod': -1.5, 'tilt': 0.0}),
     18: ('tilt', 'facing us, head leaning (clockwise on the page)', {}),
     19: ('turn_tilt', 'turned about 35 degrees, head leaning toward the turn', {}),
     20: ('three_quarter_tilt', 'turned about 40 degrees, head leaning away from the turn', {}),

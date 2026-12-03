@@ -209,7 +209,7 @@ def _grid():
         from . import sketch
         rows = []
         for t in np.linspace(-0.9, 0.9, 37):
-            for n in np.linspace(-1, 1, 21):
+            for n in np.linspace(-2, 2, 41):
                 h = sketch.head(None, (0, 0), 1.0, turn=t, nod=n, draw=False)
                 f, mid, ex, d, down = _feats(*(np.asarray(h[k], float) for k in ('eye_l', 'eye_r', 'nose', 'chin')))
                 rows.append((t, n, f[0], f[1], d, down, mid[0], mid[1]))
@@ -282,7 +282,7 @@ def head_params(face=None, *, eye_l=None, eye_r=None, nose=None, chin=None, sche
                         diff_step=1e-3)
     turn, nod, tilt = (float(x) for x in res.x)
     if abs(nod) > nods[-1] - 1e-3:
-        # past the engine head's 30 degrees: hold the nod at its limit and fit the turn and tilt alone, or they
+        # past the engine head's 60 degrees: hold the nod at its limit and fit the turn and tilt alone, or they
         # bend to make up the missing nod
         res = least_squares(lambda v: [resid([v[0], nod, v[1]])[k] for k in (0, 2)], [turn, tilt],
                             bounds=([turns[0], -90], [turns[-1], 90]), diff_step=1e-3)
