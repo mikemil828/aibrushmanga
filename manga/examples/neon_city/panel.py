@@ -241,7 +241,7 @@ def level_map():
         Ln0 = Ln
         Ln = np.clip(Ln + 0.6 * (Ln - nd.gaussian_filter(Ln, 12)), 0, 1)
         q = np.round(np.clip(1.0 - Ln, 0, 1) / 0.08) * 0.08
-        q = np.where(Ln0 < 0.14, 0.84, np.minimum(q * 0.95, 0.76))   # black decided on the unboosted value
+        q = np.where(Ln0 < 0.14, 0.84, np.minimum(q, 0.84))   # round 10: was x0.95 capped 0.76, near walls too light   # black decided on the unboosted value
         lv[near] = q[near]
         # the road below the far crossing: dark wet asphalt in the reference's own coverage, its reflections paper
         rd = road & (YY >= 640) & ~stripes
@@ -926,13 +926,16 @@ def reflections(sh):
     return n
 
 
+WIDE = float(os.environ.get('WIDE', 0.7))   # round 10: was 0.55, also took shop-front frames
+
+
 def line_mask():
     """The reference's drawn lines apart from its dot screen: dark pixels that survive an opening with a 15 px line
     in some direction (dots are 2 px, lines are long), minus the dense dark places, which are black areas."""
     thr = np.where((YY > 560) & (XX > 330) & (XX < 1525), 0.45, 0.36)    # street level: paler, thinner lines
     dark = nd.gaussian_filter(RAWL, 0.7) < thr       # round 8: a light blur joins lines the dot screen breaks
     # round 9: lines are thin dark; the rims of wide dark patches (reflections, rain blobs) were outlined as drips
-    dark_thin = dark & ~((nd.gaussian_filter(dark.astype(np.float32), 2.5) > 0.55) & (YY > 560))   # street level only
+    dark_thin = dark & ~((nd.gaussian_filter(dark.astype(np.float32), 2.5) > WIDE) & (YY > 560))   # street level only
     out = np.zeros_like(dark)
     for a in np.linspace(0, np.pi, 12, endpoint=False):
         k = np.zeros((15, 15), bool)

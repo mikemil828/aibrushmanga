@@ -147,3 +147,10 @@ the ruled edges. Above street level the line pass is as in round 8, which keeps 
 Removed the stray `panel_v1.py` copy (v1 is drawn by running without `LSRC`).
 Still weak: some shop-front detail at street level went with the drips, the wall stipple is an even dot screen,
 sign glyphs only outlined.
+
+### v2 round 10 (2026-12-03)
+Street-level wide-dark cut is now `WIDE = 0.7` (was 0.55): compared 0.55 / 0.7 / 0.85 on one fragment; 0.7 brings
+back the shop fronts' frames and mullions without the drips, 0.85 brings the drips back. The near buildings' tone
+is the reference's coverage without the x0.95 and 0.76 cap (they read too light beside the reference).
+Still weak: the near right building has lost its railing, window frame and box edges (the drip filter removes them
+there and the ruled edges miss them), the walls are an even dot screen, sign glyphs only outlined.
