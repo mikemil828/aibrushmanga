@@ -41,3 +41,16 @@ Round 3 (weak spots, no new references):
 - The white robe's paper point is now 0.86, chosen from three variants side by side. The colour original's folds only add tone 0.18 darker than the lit cloth. The paper share now matches the reference.
 - Pagodas: black only where the reference is near-black unblurred, with their tile rows kept as short white lines. Black specks smaller than 120 px are dropped (the stone lantern and ground had junk).
 - The cherry crown's shaded clusters are outlined as rows of small arcs (`nature.scallops`). No flowers are drawn on the robe.
+
+Round 4 (from references made with Krea 2 for these parts: a pagoda roof, a blossom crown, a katana clash and a lit
+stone lantern; kept in project files, not in the repo; see `round4.py`):
+- Pagoda roofs: each tiled band is ruled, not traced. Its ridge-side and eave curves are read by hand, and the tile
+  rows run between them at a slant over a light tone. The left pagoda's eaves get a row of small paper tile ends.
+  The right pagoda's tile ends were already in the value.
+- Cherry crown: the big outlined flowers are gone. They read as stickers. Small paper five-petal silhouettes are
+  packed over the crown on a light tone and over the black at its edge. The gaps between them make the clusters,
+  and the branches are kept clear.
+- The spark: white spikes cut out of the tone round a paper core, with a few thin lines outside. It was black
+  radial lines before.
+- The lantern: the panes are paper in a double frame of straight ruled sides with a lattice. The stone near them
+  is lit. Inside the lantern only long traced lines are kept, so the black junk is gone.

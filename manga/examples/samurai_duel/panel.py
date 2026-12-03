@@ -35,6 +35,7 @@ from manga import Sheet, Frame, tone, trace, effects, blossom, geom, nature, pre
 from geo import *
 import prep as zones
 import blades
+import round4 as r4
 
 FR = Frame((W, H), (RW, RH), (M, M), S, lpi=LPI)
 PANEL = [(M, M), (M + PW, M), (M + PW, M + PH), (M, M + PH)]
@@ -115,7 +116,18 @@ LINES &= ~FIGZ
 # white streaks in dark places: hair shine, the black robe's fold highlights, glints on the wet stones
 GLINT = long_((Rl > 0.10) & (nd.gaussian_filter(Lp, 4) < 0.45), 40)
 # the pagoda roofs' tile rows and bracket edges: short light ridges, kept there as thin white lines
-GLINT |= long_((Rl > 0.08) & PAGODA & (nd.gaussian_filter(Lp, 3) < 0.45), 12) & PAGODA
+GLINT |= long_((Rl > 0.08) & PAGODA & (nd.gaussian_filter(Lp, 3) < 0.45), 20) & PAGODA
+# round 4 (Krea pagoda reference): the tiled bands are ruled, not traced: no black, no traced lines, no glints
+BANDS = np.zeros((PH, PW), bool)
+for _n in r4.ROOFS:
+    BANDS |= r4.roof_band(_n)
+BANDZ = nd.binary_dilation(BANDS, iterations=int(1 * S))
+BL &= ~BANDS; GLINT &= ~BANDZ                 # the fascia and ridge lines stay
+TILES = {n: r4.roof_tiles(n) for n in r4.ROOFS}
+DISCS = {n: r4.roof_discs(n) for n in r4.ROOFS}
+TILE_TONE = float(os.environ.get('TILE_TONE', 0.3))
+TILE_P = float(os.environ.get('TILE_P', 0.6))
+SPARK_LINES = os.environ.get('SPARK_LINES', '1') == '1'
 
 # ---- the blades (round 3): smooth fitted edges (blades.py) instead of traced ones
 _rr = np.asarray(Image.fromarray((Rd > 0.06).astype(np.uint8) * 255).resize((RW, RH), Image.BILINEAR)) > 60
@@ -139,23 +151,54 @@ for A in ARCS:
     _ad.line([(x * S, y * S) for x, y in A], fill=1, width=int(10 * S))
 ARCZ = np.asarray(_ai, bool)
 LINES &= ~ARCZ
-# ---- the lantern's lit window (round 3): paper with its frame and lattice ruled (read at 5x)
-WINDOWS = [dict(box=(1090, 888, 1137, 956), v=[1113], h=[908, 932]),
-           dict(box=(1160, 893, 1184, 956), v=[1172], h=[911, 934])]
+# ---- the lantern (round 4, Krea lantern reference): the window panes paper in a double frame with a lattice,
+# the stone round them lit; inside the lantern no small black blobs or short traced specks (they read as junk)
 WINZ = np.zeros((PH, PW), bool)
-for w_ in WINDOWS:
-    x0, y0, x1, y1 = w_['box']
-    WINZ[int(y0 * S):int(y1 * S), int(x0 * S):int(x1 * S)] = True
-LINES &= ~WINZ
+for w_ in r4.WINDOWS:
+    WINZ |= r4.quad_mask(w_['inner'])
+LANZ = np.zeros((PH, PW), bool)
+_x0, _y0, _x1, _y1 = r4.LANTERN_BOX
+LANZ[int(_y0 * S):int(_y1 * S), int(_x0 * S):int(_x1 * S)] = True
+LANZ &= ~(TREE & (pv(nd.gaussian_filter(V, 2.0)) > 0.75)) & ~nd.binary_dilation(ROBE | FACE | HAIR, iterations=int(6 * S))
+BL = (BL & ~LANZ) | (big(BL & LANZ, 400) & LANZ)
+LINES = (LINES & ~LANZ) | (long_(LINES & LANZ, 40) & LANZ)
+_WOUT = np.zeros((PH, PW), bool)
+for w_ in r4.WINDOWS:
+    _WOUT |= r4.quad_mask(w_['outer'])
+LINES &= ~nd.binary_dilation(_WOUT, iterations=int(7 * S))      # the frames are ruled instead
+BL &= ~nd.binary_dilation(_WOUT, iterations=int(2 * S))
+# the lantern lies inside the figures' line zone: there too only long lines, none on the frames
+FLINES = (FLINES & ~LANZ) | (big(long_(FLINES & LANZ & (Rd > 0.09), 30), 80) & LANZ)
+FLINES &= ~nd.binary_dilation(_WOUT, iterations=int(7 * S))
+_wd = nd.distance_transform_edt(~WINZ) / S                     # ref px from the panes
+GLOW = np.where(LANZ, 0.45 * np.exp(-_wd / 16.0), 0)
 
 
 # the cherry tree's small flowers, drawn one by one (manga.blossom) where the traced lines miss them
 _lines_r = np.asarray(Image.fromarray(LINES.astype(np.uint8) * 255).resize((RW, RH), Image.BILINEAR)) > 60
 BLOSSOM_SCALE = float(os.environ.get('BLOSSOM_SCALE', 0.5))   # far smaller flowers than the girl panel's
-CROWN_ARCS = os.environ.get('CROWN_ARCS', '1') == '1'
+CROWN_ARCS = os.environ.get('CROWN_ARCS', '0') == '1'
 BLOSSOM_D = int(os.environ.get('BLOSSOM_D', 9))              # spacing between found flowers, ref px
 FLOWERS = [(x, y, r * BLOSSOM_SCALE, t) for x, y, r, t in blossom.find(Lr, P['tree'] & ~nd.binary_dilation(P['robe'], iterations=6), _lines_r, min_d=BLOSSOM_D)] \
-    if os.environ.get('BLOSSOM', '1') == '1' else []
+    if os.environ.get('BLOSSOM', '0') == '1' else []      # round 4: off (they read as stickers), see the stamps
+# round 4 (Krea crown reference): small paper flower silhouettes packed over the crown's shaded clumps and over
+# the black just inside the crown's edge, so the clusters end in flowers against the dark
+FLOWER_R = float(os.environ.get('FLOWER_R', 3.4))          # ref px
+_vt = pv(nd.gaussian_filter(V, 2.0))
+_crown = TREE & ~nd.binary_dilation(ROBE, iterations=int(4 * S)) & ~BLADEZ & ~PAGODA
+_lit = _crown & (_vt > 0.70) & ~BL
+_shaded = _crown & (_vt > 0.55) & (_vt < 0.86) & ~BL
+_edge = BL & _crown & nd.binary_dilation(_lit, iterations=int(FLOWER_R * 0.9 * S))
+_lit_in = _lit & ~PAGODA & nd.binary_erosion(TREE, iterations=int(3 * S))
+FLOWER_C = r4.flower_centres(_shaded | _edge | _lit_in, 1.75 * FLOWER_R * S)
+FLOWERZ = r4.flower_mask(FLOWER_C, FLOWER_R * S) & (_shaded | _lit_in | nd.binary_dilation(_edge, iterations=int(FLOWER_R * S)))
+CROWN_BASE = _lit_in | _shaded                                # a light tone under the flowers: it stays in the gaps
+CROWN_TONE = float(os.environ.get('CROWN_TONE', 0.18))
+FLOWERZ &= ~nd.binary_dilation(LINES, iterations=max(1, int(0.8 * S)))   # the branches stay drawn
+# round 4 (Krea katana reference): the spark is white spikes cut out of the dark round a paper core
+SPIKES = r4.spark_spikes(np.array(zones.SPARK))
+_sd = np.hypot(XX - zones.SPARK[0] * S, YY - zones.SPARK[1] * S) / S
+SPARK_EASE = np.clip((_sd - 9.0) / 30.0, 0, 1) ** 0.8         # the tone fades into the core
 
 
 def _line_mask(Q):
@@ -180,6 +223,9 @@ def draw(sh):
         lv = np.where(ROBE & ~BL, np.where(rl > 0.04, rl, 0), lv)
         # round 3: the level eased a little, so steep value steps don't beat in the print (moire check)
         lv = np.where(BL, lv, nd.gaussian_filter(lv, 1.2 * S))
+        lv = np.where(BANDS, TILE_TONE, lv)                       # round 4: the tile bands, ruled later
+        lv = np.where(CROWN_BASE & ~BL, np.maximum(lv, CROWN_TONE), lv)
+        lv = lv * (1 - GLOW) * SPARK_EASE
         lv = np.where(WINZ, 0, lv)
         tone(sh, full((lv > 0.02) & ~BL), level=full(lv.astype(np.float32)), lpi=LPI)
         mx, my, mr = zones.MOON                      # the moon's disc paper (the blade in front is inked later)
@@ -189,6 +235,12 @@ def draw(sh):
         # 3. white strands and highlights scraped out of the dark
         gl = nd.gaussian_filter(GLINT.astype(np.float32), 0.8) > 0.35
         sh.fill(full(gl), mode='white')
+        # 3a. round 4: flower silhouettes in the crown, spark spikes and core
+        sh.fill(full(FLOWERZ), mode='white')
+        _si = Image.new('L', (PW, PH), 0); _sdr = ImageDraw.Draw(_si)
+        for sp_ in SPIKES:
+            _sdr.polygon([(x * S, y * S) for x, y in sp_], fill=1)
+        sh.fill(full(np.asarray(_si, bool) | (_sd < 9.0)), mode='white')
         # 3b. the blades: paper between their edges, with the reference's light streaks as a pale tone
         sh.fill(full(BLADE), mode='white')
         bv = np.clip((0.97 - VP) / 0.7, 0, 0.35)
@@ -231,16 +283,28 @@ def draw(sh):
                 sh.fill(full(nd.binary_dilation(_line_mask(Q), iterations=int(1.5 * S))), mode='white')
                 for sg in (-1, 1):
                     sh.stroke(FR.pts(Q + sg * Nn * wv[:, None]), pen='maru', pressure=0.45, taper=(2.0, 3.0))
-        # 4a''. the lantern window: frame and lattice, thin ruled lines
+        # 4a''. round 4: pagoda tile rows and tile ends; the lantern windows' double frames and lattice
         with sh.part('background'):
-            for w_ in WINDOWS:
-                x0, y0, x1, y1 = w_['box']
-                sh.stroke(FR.pts([(x0, y0), (x1, y0), (x1, y1), (x0, y1), (x0, y0)]), pen='g_pen', pressure=0.5,
-                          taper=(0, 0))
-                for x in w_['v']:
-                    sh.stroke(FR.pts([(x, y0), (x, y1)]), pen='maru', pressure=0.6, taper=(0, 0))
-                for y in w_['h']:
-                    sh.stroke(FR.pts([(x0, y), (x1, y)]), pen='maru', pressure=0.6, taper=(0, 0))
+            for n, rows in TILES.items():
+                for Q in rows:
+                    sh.stroke(FR.pts(Q), pen='maru', pressure=TILE_P, taper=(0.5, 0.8))
+            for n, (C, r) in DISCS.items():
+                dm = np.zeros((PH, PW), bool)
+                for x, y in C:
+                    dm |= ((XX - x * S) ** 2 + (YY - y * S) ** 2) <= (r * S) ** 2
+                sh.fill(full(dm), mode='white')
+            for w_ in r4.WINDOWS:
+                for q, pr_ in ((w_['outer'], 0.6), (w_['inner'], 0.45)):
+                    for k in range(4):              # one stroke per side: a closed stroke rounds the corners
+                        a_, b_ = np.array(q[k], float), np.array(q[(k + 1) % 4], float)
+                        sh.stroke(FR.pts([a_ + (b_ - a_) * t for t in np.linspace(0, 1, 6)]), pen='g_pen',
+                                  pressure=pr_, taper=(0, 0))
+                for u in w_['v']:
+                    sh.stroke(FR.pts([r4.quad_pt(w_['inner'], u, 0), r4.quad_pt(w_['inner'], u, 1)]), pen='maru',
+                              pressure=0.4, taper=(0, 0))
+                for v in w_['h']:
+                    sh.stroke(FR.pts([r4.quad_pt(w_['inner'], 0, v), r4.quad_pt(w_['inner'], 1, v)]), pen='maru',
+                              pressure=0.4, taper=(0, 0))
         # 4b. the moon: a paper disc with one thin rim
         mx, my, mr = zones.MOON
         th = np.linspace(0, 2 * np.pi, 120)
@@ -248,8 +312,9 @@ def draw(sh):
         sky = nd.binary_dilation(pv(nd.gaussian_filter(V, 2.0)) < 0.90, iterations=int(5 * S))
         effects.ink_visible(sh, rim, full(sky), pen='maru', pressure=0.5)
         # 5. the spark: a paper burst with thin radial lines
-        cx, cy = FR.P(*zones.SPARK)
-        effects.flash(sh, (cx, cy), 12 * S, 70 * S, count=40, pressure=(0.2, 0.5), seed=5)
+        if SPARK_LINES:                         # round 4: a few thin lines only, outside the spikes
+            cx, cy = FR.P(*zones.SPARK)
+            effects.flash(sh, (cx, cy), 40 * S, 75 * S, count=14, pressure=(0.15, 0.3), seed=5)
     effects.border(sh, PANEL)
 
 
