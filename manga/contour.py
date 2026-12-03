@@ -65,7 +65,7 @@ def _runs(keep):
 
 
 def strokes(mask, width=3.0, light=(-0.6, -0.8), vis=None, step=3.0, corner=50.0, max_len=None, gap=0.25,
-            gap_len=None, heavy=1.7, light_k=0.55, sigma=1.2, min_len=6.0, seed=0, scale=None):
+            gap_len=None, heavy=1.7, light_k=0.55, sigma=1.2, min_len=6.0, seed=0, scale=None, polys=None):
     """The strokes that ink `mask`'s contour: a list of [(x, y, width_px), ...].
 
     light    -- direction toward the light on the page (x, y); the side facing away gets `heavy` x width, the
@@ -76,6 +76,9 @@ def strokes(mask, width=3.0, light=(-0.6, -0.8), vis=None, step=3.0, corner=50.0
     gap      -- share of the lit, gently curving edges where the line drops out (0 = never)
     gap_len  -- length of one such gap, px (default 6 x width)
     scale    -- typical size of the forms (px), for how long runs must be before a light gap is allowed
+    polys    -- closed outlines to ink instead of the mask's own (for shapes with gaps narrower than a pixel or
+                two, which the mask's smoothed edge would close: the slits between fingers); the mask still
+                tells inside from outside
     """
     rng = np.random.default_rng(seed)
     m = np.asarray(mask, bool)
@@ -85,7 +88,9 @@ def strokes(mask, width=3.0, light=(-0.6, -0.8), vis=None, step=3.0, corner=50.0
     gap_len = gap_len or 6.0 * width
     scale = scale or 40.0 * width
     out = []
-    for c in geom.outlines(nd.gaussian_filter(m.astype(np.float32), sigma), 0.5, min_len=30):
+    rings = polys if polys is not None else geom.outlines(nd.gaussian_filter(m.astype(np.float32), sigma), 0.5,
+                                                            min_len=30)
+    for c in rings:
         P = _resample_closed(np.asarray(c, float), step)
         n = len(P)
         if n < 6:
@@ -93,8 +98,13 @@ def strokes(mask, width=3.0, light=(-0.6, -0.8), vis=None, step=3.0, corner=50.0
         tan = np.roll(P, -1, 0) - np.roll(P, 1, 0)
         tan /= np.linalg.norm(tan, axis=1, keepdims=True) + 1e-9
         nrm = np.stack([tan[:, 1], -tan[:, 0]], 1)
-        # make the normal point outward
-        if _at(m, P + nrm * 3).mean() > _at(m, P - nrm * 3).mean():
+        # make the normal point outward (by the ring's winding when given a polygon: a 2 px probe would land in
+        # the slits)
+        if polys is not None:
+            area = 0.5 * np.sum(P[:, 0] * np.roll(P[:, 1], -1) - np.roll(P[:, 0], -1) * P[:, 1])
+            if area < 0:
+                nrm = -nrm
+        elif _at(m, P + nrm * 3).mean() > _at(m, P - nrm * 3).mean():
             nrm = -nrm
         ang = np.arctan2(tan[:, 1], tan[:, 0])
         turn = np.abs(np.angle(np.exp(1j * (np.roll(ang, -2) - np.roll(ang, 2)))))
