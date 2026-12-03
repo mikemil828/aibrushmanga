@@ -190,3 +190,9 @@ road's darker steps are asked 18% higher (up to the 0.84 ceiling). Walkers get t
 copy of themselves in the wet road (mirrored, 0.6 high, tone 0.62; on the crossing only over the paint).
 Still weak: the walkers' reflections are faint, the walls are an even dot screen, sign glyphs only outlined; the
 dot screen's undershoot at the dark end is an engine calibration issue worth fixing in `tone` itself.
+
+### v2 round 16 (2026-12-03)
+Fragment test for the walls: the reference's hand stipple vs the engine's dot screen vs its 'noise' tone (grain
+0.05, 0.08, 0.12, 0.18). 'noise' is white noise: it clumps into white holes and reads as TV static at every grain,
+so the dot screen stays (`WALLKIND=noise` keeps the test). A real stipple would need an even, blue-noise dot tone
+in `manga.tone` (dots spaced apart, size by level). Project files: manga/city/v2r16/wall-tone-test.png.

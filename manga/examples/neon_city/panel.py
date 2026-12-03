@@ -370,7 +370,16 @@ def base(sh):
     global BLK
     lv, blk = level_map()
     BLK = blk
-    lay(sh, np.ones((RH, RW), bool), lv)
+    wk = os.environ.get('WALLKIND', 'dot')   # round 16: 'noise' tried, reads as TV static; kept for comparison
+    if wk == 'dot':
+        lay(sh, np.ones((RH, RW), bool), lv)
+    else:
+        # round 16: the reference's walls are hand stipple, not a regular screen: the building faces get a
+        # random-dot ('noise') tone, the rest (sky, road, signs) keeps the dot screen
+        walls = (build | fg) & ~signs & ~back & ~road
+        lay(sh, ~walls, lv)
+        lw = np.where(walls, lv, 0)
+        tone(sh, upm(walls), level=up(lw), lpi=LPI, kind='noise', grain_mm=float(os.environ.get('GRAIN', 0.12)))
     sh.fill(upm(blk))
     return lv, blk
 
