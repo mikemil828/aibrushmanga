@@ -76,6 +76,9 @@ Every pull request merged into `main` gets a GitHub release (patch bump by defau
 - **Hand pose library.** 24 right-hand poses (relaxed views, fists, pointing, peace, OK, thumbs up, holding a pencil,
   phone, cup or sword...) read from reference photos into `manga/pose_library/hands.json`; `pose.hand_pose('thumbs_up',
   centre, size)` feeds `sketch.hand` directly. See `manga/examples/pose_library/library.png`.
+- **Head pose library.** 21 head angles (front to profile, looking down and up, leaning, seen from above and below)
+  read from reference photos into `manga/pose_library/heads.json`; `sketch.head(sh, c, r,
+  **pose.head_pose('three_quarter_down')['head'])`. See `manga/examples/pose_library/heads.png`.
 - **Hair, head angles and hands (#16).** Michael's hair, head-angle and hand references in
   `manga/references/`; `manga.hair` (hair as flow: stipple steps, strands, white slivers); two new examples,
   `head_angles` (six angles of one girl) and `hand_poses` (six hands). `manga.pose` (hand joints and head angles

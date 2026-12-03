@@ -357,11 +357,15 @@ def hand_poses():
     return list(_hand_lib())
 
 
+def _lib(kind):
+    if kind not in _LIB:
+        with open(os.path.join(LIBRARY, kind + '.json')) as fh:
+            _LIB[kind] = {k: v for k, v in json.load(fh).items() if not k.startswith('_')}
+    return _LIB[kind]
+
+
 def _hand_lib():
-    if not _LIB:
-        with open(os.path.join(LIBRARY, 'hands.json')) as fh:
-            _LIB.update({k: v for k, v in json.load(fh).items() if not k.startswith('_')})
-    return _LIB
+    return _lib('hands')
 
 
 def hand_pose(name, centre=None, size=None, angle=0.0, mirror=False):
@@ -383,6 +387,35 @@ def hand_pose(name, centre=None, size=None, angle=0.0, mirror=False):
     elif mirror:
         P = P * [-1, 1]
     e.update(points=P, depth=z)
+    return e
+
+
+def head_poses():
+    """Names of the poses in the head pose library (manga/pose_library/heads.json): 21 head angles read from
+    reference photos (turns from front to profile, looking down and up, leaning, seen from above and below).
+    See manga/examples/pose_library/heads.png for what each looks like."""
+    return list(_lib('heads'))
+
+
+def head_pose(name, mirror=False):
+    """A pose from the head library: {'head': {'turn', 'nod', 'tilt'} for sketch.head, 'what', 'n', 'by_eye'
+    (values set by eye where the reader can't measure), 'readers' (what DWPose and MediaPipe read), 'points'
+    (eye_l, eye_r, nose, chin with the eye midpoint at 0 and eye-to-chin 100)}. Every head turns toward the
+    viewer's right; `mirror` turns it the other way (turn and tilt change sign, the eyes swap).
+
+        h = pose.head_pose('three_quarter_down')
+        b = sketch.head(sh, (400, 300), 80, **h['head'])"""
+    lib = _lib('heads')
+    if name not in lib:
+        raise KeyError(f'no head pose {name!r}; there are: {", ".join(lib)}')
+    e = dict(lib[name])
+    pts = {k: np.asarray(v, float) for k, v in e['points'].items()}
+    turn, tilt = e['turn'], e['tilt']
+    if mirror:
+        turn, tilt = -turn, -tilt
+        pts = {'eye_l': pts['eye_r'] * [-1, 1], 'eye_r': pts['eye_l'] * [-1, 1], 'nose': pts['nose'] * [-1, 1],
+               'chin': pts['chin'] * [-1, 1]}
+    e.update(turn=turn, tilt=tilt, points=pts, head={'turn': turn, 'nod': e['nod'], 'tilt': tilt})
     return e
 
 

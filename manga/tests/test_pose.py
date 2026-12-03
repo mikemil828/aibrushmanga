@@ -1,6 +1,7 @@
 """Checks for pose -> construction: head angles read back from points, finger bends, hand construction and ink.
 None of these need mediapipe (detection itself is checked by eye: manga/examples/pose_construction)."""
 import json
+import os
 
 import numpy as np
 import pytest
@@ -127,3 +128,37 @@ def test_library_hand_builds_and_inks():
     b = sketch.hand(sh, h['points'], depth=h['depth'], width=0.9, seed=1)
     sil = hand.ink(sh, b, seed=1)
     assert sil.sum() > 0.1 * 300 * 300
+
+
+def test_head_library_loads_and_mirrors():
+    names = pose.head_poses()
+    assert len(names) == 21 and names[0] == 'front' and 'profile' in names and 'back' not in names
+    for n in names:
+        h = pose.head_pose(n)
+        assert set(h['head']) == {'turn', 'nod', 'tilt'}
+        assert -0.11 <= h['head']['turn'] <= 1 and -1 <= h['head']['nod'] <= 1
+        mid = (h['points']['eye_l'] + h['points']['eye_r']) / 2
+        assert np.allclose(mid, 0, atol=0.2) and abs(np.linalg.norm(h['points']['chin']) - 100) < 0.5
+    m = pose.head_pose('turn_tilt', mirror=True)
+    h = pose.head_pose('turn_tilt')
+    assert m['head']['turn'] == -h['head']['turn'] and m['head']['tilt'] == -h['head']['tilt']
+    assert np.allclose(m['points']['eye_l'], h['points']['eye_r'] * [-1, 1])
+    with pytest.raises(KeyError):
+        pose.head_pose('upside_down')
+
+
+@pytest.mark.parametrize('name', ['turn_slight', 'three_quarter', 'down', 'three_quarter_down', 'tilt', 'turn_tilt'])
+def test_head_library_points_read_back_as_its_angles(name):
+    # the stored points are the photo's own: reading them again gives the stored angle (one reader; the stored
+    # value is the mean of two, so a little slack)
+    h = pose.head_pose(name)
+    lv = json.load(open(os.path.join(pose.LIBRARY, 'heads.json')))['_levels']
+    p = pose.head_params(level=lv['dw'], **h['points'])
+    assert abs(p['turn'] - h['turn']) < 0.06 and abs(p['nod'] - h['nod']) < 0.15 and abs(p['tilt'] - h['tilt']) < 3
+
+
+def test_library_head_builds():
+    sh = Sheet(400, 400)
+    for n in pose.head_poses():
+        b = sketch.head(sh, (200, 180), 70, draw=False, **pose.head_pose(n)['head'])
+        assert b['chin'][1] > 180

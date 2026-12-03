@@ -1,8 +1,10 @@
-"""Every pose in the hand library, built by sketch.hand (pencil) and inked by hand.ink.
+"""Every pose in the hand and head libraries, as sheets to pick a pose from by eye.
 
-    python3 manga/examples/pose_library/demo.py        # about 30 s, writes library.png here
+    python3 manga/examples/pose_library/demo.py        # about 30 s, writes library.png and heads.png here
 
-Use this sheet to pick a pose by eye; the name under each hand is what pose.hand_pose() takes.
+library.png: each hand built by sketch.hand (pencil) and inked by hand.ink; the name under it is what
+pose.hand_pose() takes. heads.png: each head built by sketch.head (pencil construction); the name is what
+pose.head_pose() takes, with its turn, nod and tilt (* = some set by eye, see 'by_eye').
 """
 import os
 import sys
@@ -13,6 +15,24 @@ from manga import effects, hand, pose, sketch  # noqa: E402
 from manga.sheet import Sheet  # noqa: E402
 
 COLS, CELL, CELL_H, SIZE = 6, 300, 320, 220
+
+
+def heads():
+    names = pose.head_poses()
+    cols, cell, cell_h = 7, 270, 330
+    rows = (len(names) + cols - 1) // cols
+    sh = Sheet(cols * cell, rows * cell_h)
+    for i, name in enumerate(names):
+        cx, cy = (i % cols) * cell + cell // 2, (i // cols) * cell_h + 120
+        h = pose.head_pose(name)
+        sketch.head(sh, (cx, cy), 62, seed=i, **h['head'])
+        x0 = cx - cell // 2 + 12
+        effects.caption(sh, (x0, cy + 128), f"H{h['n']:02d} {name}", size_mm=2.4, box=False, bold=False)
+        t = ' '.join(f"{k[0]}{h['head'][k]:+.2f}" if k != 'tilt' else f"r{h['head'][k]:+.0f}" for k in
+                     ('turn', 'nod', 'tilt'))
+        effects.caption(sh, (x0, cy + 152), t + (' *' if h['by_eye'] else ''),
+                        size_mm=2.0, box=False, bold=False)
+    sh.png(os.path.join(HERE, 'heads.png'), sketch=True)
 
 
 def main():
@@ -31,3 +51,4 @@ def main():
 
 if __name__ == '__main__':
     main()
+    heads()
