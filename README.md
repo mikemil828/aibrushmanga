@@ -73,6 +73,10 @@ All in `manga/examples/`, each with its own README:
 Every pull request merged into `main` gets a GitHub release (patch bump by default; label a PR `release:minor`,
 `release:major` or `release:skip` to change that). See [Releases](https://github.com/mikemil828/aibrushmanga/releases).
 
+- **Generated references.** 38 colour + manga reference pairs made with ComfyUI (Krea 2 photo, then a manga img2img pass that
+  lines up with it): leaves, canopy, rocks, far signs, a taxi from three angles, soft cloth, poles, signals, crossings, wet
+  road, left hands and new hand poses, and the far side of the head. Kept in the project files under `manga/references/`;
+  `manga/REFERENCES-WANTED.md` lists what arrived.
 - **Hand pose library.** 24 right-hand poses (relaxed views, fists, pointing, peace, OK, thumbs up, holding a pencil,
   phone, cup or sword...) read from reference photos into `manga/pose_library/hands.json`; `pose.hand_pose('thumbs_up',
   centre, size)` feeds `sketch.hand` directly. See `manga/examples/pose_library/library.png`.
