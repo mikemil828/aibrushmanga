@@ -85,7 +85,7 @@ STYLES = {
             {'kind': 'frame', 'n': 2, 'side': (-1, 1), 'x': 0.86, 'end': (2.7, 3.3), 'w': 0.15, 'flare': -0.05,
              'layer': 'front'},
             # the fringe: a fan from the parting, tips between the brows and the eyes
-            {'kind': 'fringe', 'n': 7, 'x': (-0.85, 0.85), 'tip': (0.04, 0.3), 'w': 0.21, 'layer': 'front'},
+            {'kind': 'fringe', 'n': 7, 'x': (-0.85, 0.85), 'tip': (0.04, 0.3), 'w': 0.15, 'layer': 'front'},
         ],
     },
     # chin-length bob: the back sheet ends at the jaw, its tips curling in under it
@@ -101,7 +101,7 @@ STYLES = {
              'layer': 'back', 'from': 'part'},
             {'kind': 'frame', 'n': 2, 'side': (-1, 1), 'x': 0.84, 'end': (1.35, 1.5), 'w': 0.17, 'flare': -0.06,
              'curl': -0.1, 'layer': 'front'},
-            {'kind': 'fringe', 'n': 8, 'x': (-0.9, 0.9), 'tip': (0.12, 0.3), 'w': 0.2, 'layer': 'front'},
+            {'kind': 'fringe', 'n': 8, 'x': (-0.9, 0.9), 'tip': (0.12, 0.3), 'w': 0.14, 'layer': 'front'},
         ],
     },
     # short boy's hair: spiky locks off the crown, a short ragged fringe, the nape just showing
@@ -109,13 +109,13 @@ STYLES = {
         'crown': (16, 180),
         'part': (20, 0),
         'groups': [
-            {'kind': 'fall', 'n': 13, 'phi': (-150, 150), 'leave': 96, 'end': (0.75, 1.05), 'w': 0.3,
-             'flare': 0.16, 'curl': 0.1, 'layer': 'back', 'from': 'crown'},
-            {'kind': 'cap', 'n': 10, 'phi': (-130, 130), 'skip': (-24, 24), 'leave': 80, 'w': 0.28,
-             'lift': 0.12, 'layer': 'back', 'from': 'part'},
+            {'kind': 'fall', 'n': 11, 'phi': (-150, 150), 'leave': 96, 'end': (0.6, 0.95), 'w': 0.3,
+             'flare': 0.3, 'curl': 0.22, 'layer': 'back', 'from': 'crown'},
+            {'kind': 'cap', 'n': 9, 'phi': (-140, 140), 'skip': (-24, 24), 'leave': 92, 'w': 0.3,
+             'lift': 0.32, 'layer': 'back', 'from': 'part'},
             {'kind': 'frame', 'n': 2, 'side': (-1, 1), 'x': 0.9, 'end': (0.55, 0.7), 'w': 0.16, 'flare': 0.04,
              'layer': 'front'},
-            {'kind': 'fringe', 'n': 7, 'x': (-0.95, 0.95), 'tip': (-0.04, 0.2), 'w': 0.2, 'layer': 'front',
+            {'kind': 'fringe', 'n': 6, 'x': (-0.95, 0.95), 'tip': (-0.04, 0.2), 'w': 0.19, 'layer': 'front',
              'kink': 0.08},
         ],
     },
@@ -138,7 +138,10 @@ class Lock:
         long taper to a point (the last third)."""
         t = np.asarray(t, float)
         rise = np.clip(t / 0.08, 0, 1) ** 0.5 * 0.7 + 0.3
-        taper = np.clip((1 - t) / 0.4, 0, 1) ** 0.85
+        # fringe locks taper over their last 55%: neighbours that touch at the root part in deep V's, the
+        # forehead showing between the points
+        tl = 0.55 if self.kind == 'fringe' else 0.4
+        taper = np.clip((1 - t) / tl, 0, 1) ** 0.85
         return self.w * rise * (1 + 0.12 * np.sin(np.pi * np.clip(t / 0.7, 0, 1))) * taper
 
 
@@ -305,7 +308,7 @@ class Hair:
         n = len(P2)
         t = np.linspace(0, 1, n)
         # widened by 45% near the root, easing back to the lock's own width by 70% of its length
-        k = (1 + 0.45 * np.clip(1 - t / 0.7, 0, 1) ** 1.5) if lk.kind == 'fall' else np.full(n, 1.35)
+        k = 1 + 0.45 * np.clip(1 - t / 0.7, 0, 1) ** 1.5
         L = P2 + nrm * (w * k)[:, None]
         R = P2 - nrm * (w * k)[:, None]
         return np.vstack([L, R[::-1]])
@@ -362,7 +365,7 @@ class Hair:
                               taper=(1.0, 2.5))
             done |= m
             # light ring: where the spine passes the lit latitude, 1-3 slivers along it
-            if ring and lk.kind in ('fall', 'cap', 'fringe'):
+            if ring and lk.kind in ('fall', 'cap'):
                 self._ring(sh, head, lk, P2, nrm, w, rng)
             # strand lines inside light hair
             if self.fill != 'black' and lk.kind != 'cap':
@@ -380,6 +383,8 @@ class Hair:
             side = rng.choice([-1, 1])
             tan = P2[-1] - P2[k]
             nrm = np.array([-tan[1], tan[0]]) / (np.linalg.norm(tan) + 1e-9)
+            if np.linalg.norm(tan) > 3 * r:          # only off short tips: a long stray reads as a scratch
+                continue
             pts = [P2[k] + nrm * side * lk.w * r * 0.9 * s ** 1.4 + (P2[-1] - P2[k]) * s * 1.05
                    for s in np.linspace(0, 1, 12)]
             sh.stroke([tuple(q) for q in pts], pen='maru', pressure=0.35, taper=(2.0, 3.0))
