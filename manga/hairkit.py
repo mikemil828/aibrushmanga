@@ -125,8 +125,9 @@ STYLES = {
 class Lock:
     """One lock: a spine of 3D points (root to tip) in head units, a half-width and a layer."""
 
-    def __init__(self, spine, w, layer, kind, rng):
+    def __init__(self, spine, w, layer, kind, rng, leave=None):
         self.spine = np.asarray(spine, float)
+        self.leave = leave            # index where the lock leaves the head and hangs (None: lies on the head)
         self.w = float(w)
         self.layer = layer
         self.kind = kind
@@ -165,7 +166,12 @@ def _fall(top, leave_pt, end_y, flare, curl, n=40, out=None):
     hang = leave_pt + np.outer(t * drop, [0, 1, 0]) + np.outer(0.12 * np.sin(np.pi * np.clip(t * drop / 1.2, 0, 1)), tang)
     hang = hang + np.outer(flare * np.clip((t - 0.35) / 0.65, 0, 1) ** 1.5, out)
     hang = hang + np.outer(curl * np.clip((t - 0.8) / 0.2, 0, 1) ** 2, out)
-    return _resample(np.vstack([on, hang]), n)
+    sp = _resample(np.vstack([on, hang]), n)
+    # where it leaves the shell (the hanging part turns with gravity, not with the head: see Hair._spine)
+    d_on = np.linalg.norm(np.diff(on, axis=0), axis=1).sum()
+    d_all = np.r_[0, np.cumsum(np.linalg.norm(np.diff(sp, axis=0), axis=1))]
+    _fall.leave = int(np.searchsorted(d_all, d_on))
+    return sp
 
 
 def build(style='long', seed=0):
@@ -195,14 +201,16 @@ def build(style='long', seed=0):
                     # the front of the sheet (toward the face) is shorter: hair parts over the shoulders
                     end -= 0.45 * max(0.0, np.cos(np.deg2rad(ph))) * (end - 1.2) * 0.5
                     sp = _fall(root, lv, end, g.get('flare', 0.1) * rng.uniform(0.6, 1.3), g.get('curl', 0.0))
+                    leave = _fall.leave
                 else:
+                    leave = None
                     lv = _sph(jit(g['leave'], 6), ph, 1.0)
                     lv = lv * _shell(_unit(lv)) * (1 + g.get('lift', 0.0))
                     sp = _slerp(root, lv, 30)
                     if g.get('lift'):
                         sp = sp * (1 + g['lift'] * np.linspace(0, 1, len(sp))[:, None] ** 2)
                 w = g['w'] * rng.uniform(0.8, 1.15)
-                locks.append(Lock(sp, w, g['layer'], kind, rng))
+                locks.append(Lock(sp, w, g['layer'], kind, rng, leave))
         elif kind == 'frame':
             for s in g['side']:
                 x = s * g['x']
@@ -215,11 +223,12 @@ def build(style='long', seed=0):
                 # a frame lock hugs the cheek, then swings out over the shoulder: bow it toward the face
                 t = np.linspace(0, 1, len(sp))
                 sp[:, 0] -= s * 0.06 * np.sin(np.pi * np.clip((t - 0.3) / 0.5, 0, 1))
-                locks.append(Lock(sp, g['w'] * rng.uniform(0.9, 1.15), g['layer'], kind, rng))
+                lv1 = _fall.leave
+                locks.append(Lock(sp, g['w'] * rng.uniform(0.9, 1.15), g['layer'], kind, rng, lv1))
                 # a thin second lock beside it, a little behind and shorter
                 sp2 = _fall(part, lv * np.array([1.04, 1, 0.9]), end - rng.uniform(0.2, 0.5),
                             g.get('flare', 0.0) + 0.05 * s, g.get('curl', 0.0), out=np.array([s, 0, 0.3]))
-                locks.append(Lock(sp2, g['w'] * 0.7, g['layer'], kind, rng))
+                locks.append(Lock(sp2, g['w'] * 0.7, g['layer'], kind, rng, _fall.leave))
         elif kind == 'fringe':
             xs = np.linspace(g['x'][0], g['x'][1], n)
             step = (g['x'][1] - g['x'][0]) / max(n - 1, 1)
@@ -257,9 +266,47 @@ class Hair:
         self.light = light            # the light ring's direction on the shell, (x, y) of the lit side
 
     # ---------------------------------------------------------------- geometry on the page
+    def _gravity(self, head):
+        """The page's down in the head's own 3D space (unit), so hanging hair falls down the page whatever
+        the head's tilt and nod."""
+        key = id(head)
+        if getattr(self, '_gkey', None) != key:
+            r = head['cranium'][1]
+            E = np.eye(3)
+            p0 = np.asarray(head['project'](np.zeros((1, 3))), float)[0]
+            M = (np.asarray(head['project'](E), float) - p0) / r                  # 3 x 2
+            f = np.asarray(head['facing'](E), float)                             # 3
+            A = np.vstack([M[:, 0], M[:, 1], f])
+            g = np.linalg.solve(A, np.array([0.0, 1.0, 0.0]))
+            self._g = _unit(g)
+            self._gkey = key
+            self._sp = {}
+        return self._g
+
+    def _spine(self, head, lk):
+        """The lock's spine with its hanging part (after it leaves the head) turned from the head's down to the
+        page's down."""
+        g = self._gravity(head)
+        k = id(lk)
+        if k in self._sp:
+            return self._sp[k]
+        sp = lk.spine
+        if lk.leave is not None and 0 < lk.leave < len(sp) - 1:
+            a = np.array([0.0, 1.0, 0.0])
+            v = np.cross(a, g)
+            c = float(a @ g)
+            if np.linalg.norm(v) > 1e-6:
+                vx = np.array([[0, -v[2], v[1]], [v[2], 0, -v[0]], [-v[1], v[0], 0]])
+                R = np.eye(3) + vx + vx @ vx / (1 + c)
+                sp = sp.copy()
+                o = sp[lk.leave]
+                sp[lk.leave:] = o + (sp[lk.leave:] - o) @ R.T
+        self._sp[k] = sp
+        return sp
+
     def _outline(self, head, lk, widen=1.0, n=None):
         """The lock's outline on the page: left edge root to tip, right edge back."""
-        P2 = np.asarray(head['project'](lk.spine), float)
+        P2 = np.asarray(head['project'](self._spine(head, lk)), float)
         r = head['cranium'][1]
         t = np.linspace(0, 1, len(P2))
         tan = np.gradient(P2, axis=0)
@@ -281,7 +328,7 @@ class Hair:
         return np.vstack([L, R[::-1]]), P2, nrm, w
 
     def _depth(self, head, lk):
-        return float(np.mean(head['facing'](lk.spine)))
+        return float(np.mean(head['facing'](self._spine(head, lk))))
 
     def _ordered(self, head, layer):
         ls = [lk for lk in self.locks if layer in (None, lk.layer)]
@@ -378,7 +425,7 @@ class Hair:
         # stray hairs off the tips of the outermost locks
         ls = [lk for lk in self._ordered(head, layer) if lk.kind in ('fall', 'frame')]
         for lk in rng.permutation(ls)[:strays] if ls else []:
-            P2 = np.asarray(head['project'](lk.spine), float)
+            P2 = np.asarray(head['project'](self._spine(head, lk)), float)
             k = int(0.55 * len(P2))
             side = rng.choice([-1, 1])
             tan = P2[-1] - P2[k]
@@ -391,7 +438,7 @@ class Hair:
 
     def _ring(self, sh, head, lk, P2, nrm, w, rng):
         """White slivers where the lock crosses the light ring: on the crown's lit side, lying along the lock."""
-        sp = lk.spine
+        sp = self._spine(head, lk)
         d = _unit(sp)
         lx, ly = self.light
         # the ring: a band round the top of the head (direction's y about -0.55), brightest toward the light

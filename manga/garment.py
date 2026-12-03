@@ -28,11 +28,12 @@ def _lerp(a, b, t):
     return np.asarray(a, float) + (np.asarray(b, float) - np.asarray(a, float)) * t
 
 
-def blouse(sF, sN, neck_c, waist_y, BR, far=-1, raised=None, bust=0.22, loose=0.12, crop=0.0):
+def blouse(sF, sN, neck_c, waist_y, BR, far=-1, raised=None, bust=0.22, loose=0.12, crop=0.0, near_out=0.0):
     """A short-sleeved blouse body (sleeves are drawn with the arms). sF / sN: the far and near shoulder
     joints. bust: how far the chest's profile stands out past the armpit line (BR); loose: how far the hem
     stands off the waist; raised: 'far' or 'near' if that arm is raised (its side pulls up). crop: raise the
-    hem by this many BR."""
+    hem by this many BR. near_out: the near side's outline this many BR further out (when the shoulder joint
+    was read inside the silhouette, as in a three-quarter view where the raised arm hides the side)."""
     sF, sN, neck_c = (np.asarray(v, float) for v in (sF, sN, neck_c))
     f = float(far)
     n = -f
@@ -46,15 +47,15 @@ def blouse(sF, sN, neck_c, waist_y, BR, far=-1, raised=None, bust=0.22, loose=0.
     capF = [sF + np.array([-f * -0.05 * BR, -0.25 * BR]), sF + np.array([f * 0.3 * BR, 0.1 * BR])]
     capN = [sN + np.array([n * 0.05 * BR, -0.25 * BR]), sN + np.array([n * 0.3 * BR, 0.1 * BR])]
     pitF = sF + np.array([-f * 0.12 * BR, 0.85 * BR])
-    pitN = sN + np.array([-n * 0.05 * BR, 0.85 * BR])
+    pitN = sN + np.array([-n * 0.05 * BR + n * near_out * BR, 0.85 * BR])
     lift = 0.12 * BR if raised else 0.0
     # far side: the chest's profile (out past the armpit line), then a straight drop from the bust to the hem
     apexF = sF + np.array([f * (bust - 0.12) * BR, 1.4 * BR])
     dropF = np.array([apexF[0] - f * 0.06 * BR, hem_y - (lift if raised == 'far' else 0)])
     # near side: the side seam, in a little at the waist, the hem standing off it
     # (the near side's chest shows too, smaller: out a little below the armpit, then the drop)
-    chestN = sN + np.array([n * 0.04 * BR, 1.3 * BR])
-    midN = sN + np.array([-n * 0.06 * BR, 1.95 * BR])
+    chestN = sN + np.array([n * 0.04 * BR + n * near_out * BR, 1.3 * BR])
+    midN = sN + np.array([-n * 0.06 * BR + n * near_out * BR, 1.95 * BR])
     dropN = np.array([midN[0] + n * loose * BR, hem_y - (lift if raised == 'near' else 0)])
     cx = (sF[0] + sN[0]) / 2
     # the hem: a shallow curve, lowest at the front centre (toward the far side in a turn), a small lift
