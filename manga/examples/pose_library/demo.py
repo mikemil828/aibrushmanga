@@ -5,7 +5,7 @@
 library.png: each hand built by sketch.hand (pencil) and inked by hand.ink; the name under it is what
 pose.hand_pose() takes. heads.png: each head built by sketch.head (pencil construction); the name is what
 pose.head_pose() takes, with its turn, nod and tilt (* = some set by eye, see 'by_eye'). bodies.png: each body
-built in 3D by sketch.figure (depth=, feet=) with its head from sketch.head (an oval for the back views), all at the same body size;
+built in 3D by sketch.body (the figure and its head in one depth order; an oval head for the back views), all at the same body size;
 the name is what pose.body_pose() takes.
 """
 import numpy as np
@@ -45,7 +45,8 @@ def bodies():
     boxes = {}
     for name in names:
         b = pose.body_pose(name)
-        P = np.array(list(b['points'].values()) + [b['head_c'] - b['head_r'], b['head_c'] + b['head_r']])
+        P = np.array(list(b['points'].values()) + [b['head_c'] - b['head_r'], b['head_c'] + b['head_r']]
+                     + [v[:2] for v in (b['feet'] or {}).values()])
         boxes[name] = (P.min(0), P.max(0))
     # one body size for all: the largest that fits every pose in its cell
     torso = 100 * min(min((cell - 30) / (hi - lo)[0], (cell_h - 80) / (hi - lo)[1]) for lo, hi in boxes.values())
@@ -55,11 +56,7 @@ def bodies():
         cx, cy = (i % cols) * cell + cell // 2, (i // cols) * cell_h + (cell_h - 60) // 2 + 10
         at = np.array([cx, cy]) - (lo + hi) / 2 * torso / 100
         b = pose.body_pose(name, at=at, torso=torso)
-        sketch.figure(sh, b['joints'], b['head_r'], seed=i, depth=b['joint_z'], feet=b['feet'])
-        if b['head']:
-            sketch.head(sh, b['head_c'], b['head_r'], seed=i, **b['head'])
-        else:
-            sketch.ellipse(sh, b['head_c'], b['head_r'], b['head_r'] * 1.12, seed=i)
+        sketch.body(sh, b, seed=i)
         x0 = cx - cell // 2 + 10
         effects.caption(sh, (x0, (i // cols + 1) * cell_h - 42), f"B{b['n']:02d} {name}", size_mm=2.2, box=False,
                         bold=False)

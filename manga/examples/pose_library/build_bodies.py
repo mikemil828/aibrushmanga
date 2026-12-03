@@ -13,7 +13,8 @@ from MediaPipe ('from_mediapipe'). MediaPipe gives the depth, which DWPose has n
 reads an arm or a leg with left and right swapped, its depths are swapped back first. 'agree' is the median
 distance between the two readers in torso lengths; every photo agrees within 0.06 except the hand-built B50.
 'by_hand' says which joints were marked by hand. 'feet' holds MediaPipe's heels and toes ([x, y, depth]), except
-for B50, whose joints were re-projected. '_lengths' holds the front view's segment lengths, which body_pose uses
+for B50, whose joints were re-projected. Each foot is read against MediaPipe's own ankle and hung from DWPose's
+(the two ankles can sit apart, most in the lying poses), and kept no longer than a foot. '_lengths' holds the front view's segment lengths, which body_pose uses
 to lift each pose into 3D.
 
 Units: the pelvis (hip midpoint) is at (0, 0), y points down the page, and 100 units is the true
@@ -103,6 +104,8 @@ BODIES = {
 I = {k: i for i, k in enumerate(pose.BODY)}
 MAIN = list(range(14))
 LYING = (30, 31, 32)
+CALIBRATE = (1, 2, 3, 4, 5, 43)       # relaxed standing, arms hanging: every bone side-on
+FOOT = {'heel': 14.0, 'toe': 38.0}     # the most a heel and a toe reach from the ankle, library units
 ARM = {'l': [I['l_shoulder'], I['l_elbow'], I['l_wrist']], 'r': [I['r_shoulder'], I['r_elbow'], I['r_wrist']]}
 LEG = {'l': [I['l_hip'], I['l_knee'], I['l_ankle']], 'r': [I['r_hip'], I['r_knee'], I['r_ankle']]}
 SEGMENTS = [('neck', 'pelvis')] + [(f'{s}_{a}', f'{s}_{b}') for s in 'lr' for a, b in
@@ -157,16 +160,16 @@ def main(src):
         fill[k] = (P, from_mp, Wm)
     # Bone lengths and each photo's scale, together. Start from MediaPipe's 3D lengths; a photo's scale is the
     # median of its four flattest bones (by MediaPipe's 3D) against those lengths; a bone's length is then its
-    # 65th percentile over all photos (most bones are seen flat in most poses). Three rounds settle it, in
-    # DWPose's own idea of where a joint is (its ankle sits lower than MediaPipe's, for one).
+    # median over the relaxed standing photos (CALIBRATE), where the arms hang and the legs stand straight, side-on
+    # to the camera from every side. Three rounds settle it, in DWPose's own idea of where a joint is (its ankle
+    # sits lower than MediaPipe's, for one).
     std = {sg: float(np.median([world_len(W, *sg)[0] for P, _, W in fill.values() if W is not None]))
            for sg in SEGMENTS}
     flats = {k: [sg for _, sg in sorted((world_len(W, *sg)[1], sg) for sg in SEGMENTS
                                         if not np.isnan(seg_len(P, *sg)))][:4] for k, (P, _, W) in fill.items()}
     for _ in range(3):
         scale = {k: float(np.median([seg_len(P, *sg) / std[sg] for sg in flats[k]])) for k, (P, _, W) in fill.items()}
-        std = {sg: float(np.nanpercentile([seg_len(P, *sg) / scale[k] for k, (P, _, W) in fill.items()], 65))
-               for sg in SEGMENTS}
+        std = {sg: float(np.nanmedian([seg_len(fill[k][0], *sg) / scale[k] for k in CALIBRATE])) for sg in SEGMENTS}
     h1 = pose.head_params(reads[1][0]['face'])
     level = h1['ratio']
     ears = np.linalg.norm(P1[I['l_ear']] - P1[I['r_ear']]) / h1['r']     # ear-to-ear span in head radii
@@ -214,8 +217,15 @@ def main(src):
             feet = {}
             for nm in ('l_heel', 'r_heel', 'l_toe', 'r_toe'):
                 src = ('r' if nm[0] == 'l' else 'l') + nm[1:] if legs_swapped else nm
-                feet[nm] = np.round(np.r_[(mp['feet'][src] - pelvis) * u, 0.0], 1).tolist()
-                feet[nm][2] = round(float(mp['world_feet'][src][2] * px_m * u), 1)
+                # the foot hangs from MediaPipe's own ankle; move it onto DWPose's ankle, and keep it no longer
+                # than a foot (FOOT, in library units, from the ankle)
+                ma = I[src[:2] + 'ankle']
+                off = np.r_[(mp['feet'][src] - mp['points'][ma]) * u,
+                            (mp['world_feet'][src][2] - mp['world'][ma][2]) * px_m * u]
+                cap = FOOT[nm[2:]]
+                off *= min(1.0, cap / max(np.linalg.norm(off), 1e-6))
+                ank = I[nm[:2] + 'ankle']
+                feet[nm] = np.round(np.r_[Q[ank] + off[:2], z[ank] + off[2]], 1).tolist()
         lib[name]['feet'] = feet
         if hr is not None and hp and not hp['past_limit']:
             head_rs.append(hr)
@@ -232,8 +242,8 @@ def main(src):
               + (' (by eye)' if e['head_by_eye'] else '') + (' by hand' if e['by_hand'] else ''))
     # true bone lengths in library units, for lifting every pose to 3D
     tl = 100.0 / std[('neck', 'pelvis')]
-    pair = lambda a, b: float(np.nanpercentile([np.linalg.norm(P[I[a]] - P[I[b]]) / 2 / scale[k]
-                                                for k, (P, _, W) in fill.items()], 65) * tl)
+    pair = lambda a, b: float(np.nanmedian([np.linalg.norm(fill[k][0][I[a]] - fill[k][0][I[b]]) / 2 / scale[k]
+                                            for k in (1, 6, 43)]) * tl)     # front views: the full width
     mean = lambda *sg: float(np.mean([std[g] for g in sg]) * tl)
     lengths = {'torso': 100.0, 'shoulders': pair('l_shoulder', 'r_shoulder'), 'hips': pair('l_hip', 'r_hip'),
                'upper_arm': mean(('l_shoulder', 'l_elbow'), ('r_shoulder', 'r_elbow')),

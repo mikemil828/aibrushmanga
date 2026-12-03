@@ -535,9 +535,11 @@ def _unit(v, fallback):
     return v / n if n > 1e-6 else np.asarray(fallback, float)
 
 
-def figure3d(sh, joints, depth, head_r, feet=None, pressure=0.35, seed=None):
+def figure3d(sh, joints, depth, head_r, feet=None, pressure=0.35, seed=None, head=None, draw_it=True):
     """The 3D figure construction (see figure's depth=). joints: 2D page px; depth: z per joint in px (negative =
-    nearer); feet: optional {'l_heel', 'l_toe', 'r_heel', 'r_toe': (x, y, z)}. Returns {'parts': {name: solid}}."""
+    nearer); feet: optional {'l_heel', 'l_toe', 'r_heel', 'r_toe': (x, y, z)}; head: optional ((x, y), r, z), the
+    head ball, which then hides what is behind it (it is not drawn here: see body()). With draw_it=False only the
+    solids are built. Returns {'parts': {name: solid}}."""
     rng = _rng(sh, seed)
     s = lambda: int(rng.integers(1 << 30))
     r = float(head_r)
@@ -555,6 +557,9 @@ def figure3d(sh, joints, depth, head_r, feet=None, pressure=0.35, seed=None):
     if 'pelvis' in J:
         X, F = frame('l_hip', 'r_hip')
         solids['pelvis'] = _Ellipsoid(J['pelvis'], X, down, F, *(k * r for k in PELVIS))
+    if head is not None:
+        hc, hr, hz = head
+        solids['head'] = _Ellipsoid((hc[0], hc[1], hz), (1, 0, 0), (0, 1, 0), (0, 0, -1), hr, hr * 1.15, hr)
     bones = []
     for sd in 'lr':
         for a, b, key in ((f'{sd}_shoulder', f'{sd}_elbow', 'upper_arm'), (f'{sd}_elbow', f'{sd}_hand', 'forearm'),
@@ -594,6 +599,8 @@ def figure3d(sh, joints, depth, head_r, feet=None, pressure=0.35, seed=None):
         if len(run) > 2:
             curve(sh, run, pr, seed=s())
 
+    if not draw_it:
+        return {'parts': solids}
     # ribcage and pelvis: outline, centre line down the front, and a line across the front
     for nm, t0 in (('ribcage', -0.2), ('pelvis', -0.35)):
         if nm not in solids:
@@ -655,6 +662,46 @@ def figure3d(sh, joints, depth, head_r, feet=None, pressure=0.35, seed=None):
             for p0, p1 in ((ank, he), (he, to), (to, ank)):
                 draw([p0 + (p1 - p0) * t for t in np.linspace(0, 1, 10)], f'{sd}_shin', pressure)
     return {'parts': solids}
+
+
+def body(sh, b, pressure=0.35, seed=None):
+    """A whole body from pose.body_pose(): the 3D figure (figure3d) and its head (head(), or an oval for a back
+    view) in one depth order. A limb behind the head is left out, and where an arm passes in front of the face
+    the head's pencil lines under it are rubbed out (Sheet.erase).
+
+        b = pose.body_pose('stretch_up', at=(400, 600), torso=160)
+        sketch.body(sh, b)
+    Returns {'parts': ..., 'head': what head() returned, or None}."""
+    rng = _rng(sh, seed)
+    s = lambda: int(rng.integers(1 << 30))
+    hc, hr = np.asarray(b['head_c'], float), float(b['head_r'])
+    hz = float(b['joint_z'].get('head', b['joint_z'].get('neck', 0.0)))
+    args = (sh, b['joints'], b['joint_z'], hr)
+    kw = dict(feet=b.get('feet'), pressure=pressure, head=(hc, hr, hz))
+    solids = figure3d(*args, draw_it=False, **kw)['parts']
+    hd = None
+    if b.get('head'):
+        hd = head(sh, hc, hr, pressure=pressure, seed=s(), **b['head'])
+    else:
+        ellipse(sh, hc, hr, hr * 1.12, pressure=pressure, seed=s())
+    # rub out the head's lines where a limb in front of it crosses it
+    for nm, so in solids.items():
+        if not isinstance(so, _Tube):
+            continue
+        run = []
+        for t in np.linspace(0, 1, 24):
+            c = so.a + (so.b - so.a) * t
+            rad = so.ra + (so.rb - so.ra) * t
+            near = np.hypot(*(c[:2] - hc)) < 1.4 * hr + rad and c[2] < hz - 0.5 * hr
+            if near:
+                run.append((c[:2], rad))
+            if (not near or t == 1.0) and len(run) > 1:
+                sh.erase([tuple(p) for p, _ in run], width_mm=2 * max(r for _, r in run) * 0.95 / sh.ppm0)
+            if not near:
+                run = []
+    out = figure3d(*args, seed=s(), **kw)
+    out['head'] = hd
+    return out
 
 
 # finger thickness (diameter) at the knuckle and at the tip, in palm lengths (wrist to middle knuckle)

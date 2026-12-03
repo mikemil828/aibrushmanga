@@ -18,8 +18,7 @@ construction, and ink over the construction.
     sketch.head(sh, (600, 500), 220, turn=p['turn'], tilt=p['tilt'], nod=p['nod'])
 
     b = pose.body_pose('run_side', at=(600, 900), torso=200)    # one of 52 whole-body poses (pose.body_poses())
-    sketch.figure(sh, b['joints'], b['head_r'])
-    sketch.head(sh, b['head_c'], b['head_r'], **b['head'])
+    sketch.body(sh, b)                                           # 3D figure and head in one depth order
 
 Detection uses MediaPipe (optional: pip install mediapipe; the model files are downloaded on first use into
 ~/.cache/aibrushmanga, or set MANGA_POSE_MODELS to a folder holding hand_landmarker.task, face_landmarker.task
@@ -485,28 +484,32 @@ _FIGURE = {'nose': 'nose', 'neck': 'neck', 'l_shoulder': 'l_shoulder', 'l_elbow'
 def _lift(P, mz, L):
     """Depth for a body's joints (library units, BODY order; NaN where missing). Each bone keeps its front-view
     length (L): how short it looks on the page says how far it points toward or away from us, and MediaPipe's
-    depth (mz) says which way. The amount is the mean of the two readings: the bone's shortening (ignoring the
-    last 10%, which a small error in the photo's scale would turn into a large tilt) and MediaPipe's own depth
-    (capped at what the bone's length allows). Returns {joint name: z} with the pelvis at 0."""
+    depth (mz) says which way. For a limb the amount is the mean of the two readings: the bone's shortening
+    (ignoring the last 5%, which a small error in the photo's scale would turn into a large tilt) and MediaPipe's
+    own depth (capped at what the bone's length allows). The trunk (the spine and the shoulder and hip lines)
+    takes MediaPipe's depth alone, capped the same way: it is read from four points, steady enough to keep a
+    slight lean. Returns {joint name: z} with the pelvis at 0."""
     i = {n: k for k, n in enumerate(BODY)}
 
-    def dz(a2, b2, za, zb, length):
+    def dz(a2, b2, za, zb, length, trunk=False):
         d = float(np.linalg.norm(b2 - a2))
         full = float(np.sqrt(max(length ** 2 - d ** 2, 0.0)))           # the most this bone can point at us
-        r = d / max(length, 1e-6)
-        dead = length * float(np.sqrt(max(1 - (r / 0.9) ** 2, 0.0)))   # ignores the last 10%: scale noise
         m = zb - za
+        if trunk:                  # the trunk: MediaPipe's own depth, read from four points, capped by the length
+            return float(np.clip(m, -full, full))
+        r = d / max(length, 1e-6)
+        dead = length * float(np.sqrt(max(1 - (r / 0.95) ** 2, 0.0)))  # ignores the last 5%: scale noise
         return float(np.sign(m)) * 0.5 * (dead + min(abs(m), full))
 
     Z = {'pelvis': 0.0}
     pel = (P[i['l_hip']] + P[i['r_hip']]) / 2
     mpel = (mz[i['l_hip']] + mz[i['r_hip']]) / 2
     for a, b, centre, mc, half in (('l_hip', 'r_hip', pel, mpel, L['hips']),):
-        h = dz(P[i[b]], P[i[a]], mz[i[b]] / 2, mz[i[a]] / 2, 2 * half) / 2
+        h = dz(P[i[b]], P[i[a]], mz[i[b]], mz[i[a]], 2 * half, trunk=True) / 2
         Z[a], Z[b] = h, -h
-    Z['neck'] = dz(pel, P[i['neck']], mpel, mz[i['neck']], L['torso'])
-    h = dz(P[i['r_shoulder']], P[i['l_shoulder']], mz[i['r_shoulder']] / 2, mz[i['l_shoulder']] / 2,
-           2 * L['shoulders']) / 2
+    Z['neck'] = dz(pel, P[i['neck']], mpel, mz[i['neck']], L['torso'], trunk=True)
+    h = dz(P[i['r_shoulder']], P[i['l_shoulder']], mz[i['r_shoulder']], mz[i['l_shoulder']],
+           2 * L['shoulders'], trunk=True) / 2
     Z['l_shoulder'], Z['r_shoulder'] = Z['neck'] + h, Z['neck'] - h
     for sd in 'lr':
         for a, b, key in ((f'{sd}_shoulder', f'{sd}_elbow', 'upper_arm'), (f'{sd}_elbow', f'{sd}_wrist', 'forearm'),
@@ -521,9 +524,9 @@ def body_pose(name, at=None, torso=None, mirror=False):
     """A pose from the body library, ready for the pencil construction:
 
         b = pose.body_pose('run_side', at=(500, 700), torso=180)    # pelvis at (500, 700), neck 180 px above it
-        sketch.figure(sh, b['joints'], b['head_r'], depth=b['joint_z'], feet=b['feet'])
-        if b['head']:                                                # None for the back views
-            sketch.head(sh, b['head_c'], b['head_r'], **b['head'])
+        sketch.body(sh, b)                                           # figure and head in one depth order
+        # or by hand: sketch.figure(sh, b['joints'], b['head_r'], depth=b['joint_z'], feet=b['feet']) and,
+        # unless b['head'] is None (the back views), sketch.head(sh, b['head_c'], b['head_r'], **b['head'])
 
     Returns {'joints': {'neck', 'chest', 'pelvis', 'l_shoulder', 'l_elbow', 'l_hand', 'l_hip', 'l_knee',
     'l_foot', 'r_...'} as sketch.figure takes them, 'points': {BODY name: (x, y)} (also the eyes, ears and

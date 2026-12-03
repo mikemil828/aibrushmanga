@@ -76,10 +76,9 @@ Every pull request merged into `main` gets a GitHub release (patch bump by defau
 - **Body pose library.** 52 whole-body poses (standing from five sides, walking, running, jumping, sitting,
   kneeling, lying, fighting and sword poses, carrying, body language, high and low cameras) read from Krea 2 reference
   photos by DWPose and MediaPipe into `manga/pose_library/bodies.json`, with depth and the head's angle;
-  `b = pose.body_pose('run_side', at=(500, 700), torso=180)` gives the joints in 3D for `sketch.figure(sh, b['joints'],
-  b['head_r'], depth=b['joint_z'], feet=b['feet'])`, which now builds a turning mannequin (ribcage and pelvis
-  that face the way the body does, tubes for limbs, nearer parts covering farther ones), and the head for
-  `sketch.head`. See `manga/examples/pose_library/bodies.png`. `pose.detect_body` reads
+  `sketch.body(sh, pose.body_pose('run_side', at=(500, 700), torso=180))` draws it as a turning mannequin (ribcage
+  and pelvis that face the way the body does, tubes for limbs, wedge feet, nearer parts covering farther ones,
+  the head included in that order); `sketch.figure(..., depth=, feet=)` and `sketch.head` do the parts. See `manga/examples/pose_library/bodies.png`. `pose.detect_body` reads
   a body from any photo.
 - **Generated references.** 38 colour + manga reference pairs made with ComfyUI (Krea 2 photo, then a manga img2img pass that
   lines up with it): leaves, canopy, rocks, far signs, a taxi from three angles, soft cloth, poles, signals, crossings, wet

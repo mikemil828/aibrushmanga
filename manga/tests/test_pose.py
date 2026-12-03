@@ -258,3 +258,27 @@ def test_figure3d_turns_with_the_body():
     assert F('stand_back')[2] > 0.9                   # away from us
     assert F('stand_side')[0] < -0.7                  # toward the left of the page
     assert sketch.figure(sh, pose.body_pose('stand_front', at=(300, 400), torso=150)['joints'], 20) is None
+
+
+def test_body_arm_in_front_rubs_out_the_face():
+    def ink_on_face(z):
+        sh = Sheet(500, 500)
+        b = pose.body_pose('stand_front', at=(250, 300), torso=130)
+        hc = b['head_c']
+        b['joints']['r_elbow'], b['joints']['r_hand'] = hc + [-90, 60], hc + [50, -10]
+        b['joint_z']['r_elbow'], b['joint_z']['r_hand'] = b['joint_z']['head'] + 0.6 * z, b['joint_z']['head'] + z
+        sketch.body(sh, b, seed=1)
+        # pencil along the forearm's axis inside the head: the head's lines, unless the arm in front rubbed them out
+        a, h = hc + [-90, 60], hc + [50, -10]
+        pts = [a + (h - a) * t for t in np.linspace(0, 1, 200)]
+        pts = [p for p in pts if np.hypot(*(p - hc)) < 0.9 * b['head_r']]
+        return float(sum(sh.sketch[int(p[1]), int(p[0])] for p in pts))
+    behind, front = ink_on_face(80), ink_on_face(-80)
+    assert front < 0.5 * behind
+
+
+def test_body_lift_keeps_standing_legs_upright():
+    for n in ('stand_front', 'stand_side', 'stand_back'):
+        z = pose.body_pose(n)['joint_z']
+        for sd in 'lr':
+            assert abs(z[f'{sd}_foot'] - z[f'{sd}_knee']) < 25
