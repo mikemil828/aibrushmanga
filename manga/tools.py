@@ -129,11 +129,12 @@ def layers(ref, drawn, box, masks=(), offset=(0, 0), out=None, zoom=3, back=(128
     if a.shape[:2] != (masks[0][0].shape if masks else a.shape[:2]):
         a = np.asarray(_img(ref).convert('RGB').resize((masks[0][0].shape[1], masks[0][0].shape[0]), Image.LANCZOS))
     d = np.asarray(_img(drawn).convert('RGB'))
-    ox, oy = offset
+    ox, oy = int(round(offset[0])), int(round(offset[1]))
     m = np.empty((y1 - y0, x1 - x0, 3), np.uint8); m[:] = back
     for mask, col in masks:
-        m[np.asarray(mask, bool)[y0:y1, x0:x1]] = col
-    row = np.concatenate([a[y0:y1, x0:x1], d[y0 + oy:y1 + oy, x0 + ox:x1 + ox], m], 1)
+        m[_pad_crop(np.asarray(mask, bool), (x0, y0, x1, y1))] = col
+    row = np.concatenate([_pad_crop(a, (x0, y0, x1, y1), 255),
+                          _pad_crop(d, (x0 + ox, y0 + oy, x1 + ox, y1 + oy), 255), m], 1)
     c = Image.fromarray(row).resize((row.shape[1] * zoom, row.shape[0] * zoom), Image.NEAREST)
     if out:
         c.save(out)
@@ -204,6 +205,17 @@ CLASS_COLOURS = {'bg': (235, 235, 255), 'skin': (255, 225, 195), 'shadow': (205,
                  'line': (0, 0, 255), 'strand': (0, 180, 0), 'black': (0, 0, 0)}
 
 
+def _pad_crop(a, box, fill=0):
+    """`a[y0:y1, x0:x1]` that always has the box's shape: the part of the box outside `a` is filled, not wrapped
+    (numpy slices wrap on negative starts and shrink past the end)."""
+    x0, y0, x1, y1 = [int(v) for v in box]
+    out = np.full((y1 - y0, x1 - x0) + a.shape[2:], fill, a.dtype)
+    sx0, sy0, sx1, sy1 = max(x0, 0), max(y0, 0), min(x1, a.shape[1]), min(y1, a.shape[0])
+    if sx1 > sx0 and sy1 > sy0:
+        out[sy0 - y0:sy1 - y0, sx0 - x0:sx1 - x0] = a[sy0:sy1, sx0:sx1]
+    return out
+
+
 def classmap(parts, box=None, colours=None):
     """The colour classes from prep as one picture: each class in its own colour, later ones in `colours` on
     top (so lines and black win). `box` (x0, y0, x1, y1) crops it. Unknown classes are skipped."""
@@ -214,7 +226,7 @@ def classmap(parts, box=None, colours=None):
     o = np.full((y1 - y0, x1 - x0, 3), 255, np.uint8)
     for k, c in colours.items():
         if k in names:
-            o[np.asarray(parts[k], bool)[y0:y1, x0:x1]] = c
+            o[_pad_crop(np.asarray(parts[k], bool), (x0, y0, x1, y1))] = c
     return Image.fromarray(o)
 
 

@@ -324,7 +324,7 @@ def head_params(face=None, *, eye_l=None, eye_r=None, nose=None, chin=None, sche
         da = np.arctan2(ev[1], ev[0]) - ang
         return [g[0] - f[0], 2 * (g[1] - f[1]), np.arctan2(np.sin(da), np.cos(da))]
 
-    tilt0 = float(np.degrees(np.arctan2(ex[1], ex[0])))
+    tilt0 = float(np.clip(np.degrees(np.arctan2(ex[1], ex[0])), -90, 90))
     res = least_squares(resid, [turn, nod, tilt0], bounds=([turns[0], nods[0], -90], [turns[-1], nods[-1], 90]),
                         diff_step=1e-3)
     turn, nod, tilt = (float(x) for x in res.x)
@@ -354,12 +354,13 @@ def from_openpose(src, person=0):
         with open(src) as fh:
             J = json.load(fh)
     if isinstance(J, list):        # ComfyUI saves a list of frames
-        J = J[0]
+        J = J[0] if J else {}
     canvas = (J.get('canvas_width'), J.get('canvas_height'))
     canvas = canvas if all(canvas) else None
     pp = J.get('people', [])
     if len(pp) <= person:
-        return {'body': None, 'hand_l': None, 'hand_r': None, 'face': None, 'canvas': canvas}
+        return {'body': None, 'hand_l': None, 'hand_r': None, 'hand_l_conf': None, 'hand_r_conf': None, 'face': None,
+                'canvas': canvas}
     p = pp[person]
 
     def pts(key, n):

@@ -788,7 +788,7 @@ def hand(sh, pts, depth=None, width=1.0, pressure=0.35, draw=True, seed=None):
         curve(sh, list(palm) + [palm[0]], pressure=pressure, seed=s())
         curve(sh, [P[j] for j in (5, 9, 13, 17)], pressure=pressure * 0.7, seed=s())
         for f, idx in HAND_FINGERS.items():
-            chain = ((1,) if f == 'thumb' else ()) + idx
+            chain = idx                      # the thumb's chain already starts at joint 1
             curve(sh, [P[0]] + [P[j] for j in chain], pressure=pressure * 0.6, seed=s())
             for j in chain:
                 ellipse(sh, P[j], rad[j] * 0.75, pressure=pressure * 0.6, passes=1, seed=s())

@@ -403,8 +403,8 @@ class Sheet:
         if sketch and not bw and self.sketch is not None:
             sk = np.clip(self.sketch, 0, 1)[..., None]
             base = base * (1 - 0.85 * sk) + np.array(SKETCH_RGB, np.float32) * 0.85 * sk
-            if sketch == 'only':
-                a = np.zeros_like(a)
+        if sketch == 'only' and not bw:
+            a = np.zeros_like(a)
         rgb = base * (1 - a[..., None]) + q * a[..., None]
         return Image.fromarray(np.clip(rgb + 0.5, 0, 255).astype(np.uint8))
 
