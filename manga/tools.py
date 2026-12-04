@@ -43,14 +43,24 @@ def gridcrop(img, box, step=50, scale=2, out=None, color=(255, 0, 0)):
     return c
 
 
-def fragment(draw, page_size, box, px_per_mm=8.0, out=None, zoom=1, seed=7):
+def fragment(draw, page_size, box, px_per_mm=8.0, out=None, zoom=1, seed=7, fast=False):
     """Run one or more drawing functions f(sheet) on a fresh sheet working only inside `box` (page px, see
     Sheet.only) and return the crop: exactly what the whole page has there, without drawing the rest. Try two or
-    three variants of a part side by side before the sheet."""
+    three variants of a part side by side before the sheet.
+
+    fast=True also lets Frames scale reference arrays up for this area alone (frame.window), often 2-3x faster
+    again, but no longer exact: anything a script decides from those arrays outside the area (a random draw
+    skipped where the level is low, strokes numbered by contour count) can come out differently, so expect a few
+    rain streaks or outlines to move (under 1% of pixels on the city panel). Judge with it; check exact before a
+    final."""
     sh = Sheet(page_size[0], page_size[1], px_per_mm=px_per_mm, seed=seed)
     sh.only(box)          # works only inside the box (and adds no call, so default stroke seeds match the full page)
-    for f in (draw if isinstance(draw, (list, tuple)) else [draw]):
-        f(sh)
+    import contextlib
+    from .frame import window
+    ctx = window(tuple(int(round(v)) for v in box)) if fast else contextlib.nullcontext()
+    with ctx:                                          # fast: Frames scale reference arrays up for this area alone
+        for f in (draw if isinstance(draw, (list, tuple)) else [draw]):
+            f(sh)
     c = sh.image().crop(box)
     if zoom != 1:
         c = c.resize((c.width * zoom, c.height * zoom), Image.LANCZOS)
@@ -406,11 +416,11 @@ class owners:
 
 
 # ---------------------------------------------------------------------------------- quick tries and review rounds
-def quick(script, box=None, ref_box=None, out=None, zoom=1, seed=None):
+def quick(script, box=None, ref_box=None, out=None, zoom=1, seed=None, fast=False):
     """Draw only one area of a drawing script, for trying a change in seconds instead of rebuilding the page.
 
     The script must define draw(sh) and W, H (page px); PPM (px/mm) and FR (its Frame) are used when present,
-    and its own seed is read from `seed` or 7. Give the area as `box` (page px) or `ref_box` (reference px, needs
+    and its own seed is read from `seed`, else the script's SEED, else 7. fast=True: see fragment(). Give the area as `box` (page px) or `ref_box` (reference px, needs
     FR). The result is exactly what the full draw puts there (the sheet works only inside the box: tools.fragment
     with Sheet.only), so it is fit for judging, but none of it is journaled. Imports the script from its own folder;
     a second call in the same process reuses the import (reload the module to pick up edits, or run in a fresh
@@ -426,7 +436,7 @@ def quick(script, box=None, ref_box=None, out=None, zoom=1, seed=None):
         if box is None:
             box = mod.FR.page_box(ref_box)
         c = fragment(mod.draw, (mod.W, mod.H), box, px_per_mm=getattr(mod, 'PPM', 8.0), zoom=zoom,
-                     seed=7 if seed is None else seed)
+                     seed=getattr(mod, 'SEED', 7) if seed is None else seed, fast=fast)
     finally:
         os.chdir(cwd); sys.path.remove(here)
     if out:

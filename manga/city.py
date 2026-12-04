@@ -15,6 +15,8 @@ purpose: they are drawn, not ruled.
 import numpy as np
 from scipy import ndimage as nd
 
+from . import cache
+
 FAMILIES = ('h', 'v', 'vp')
 
 
@@ -44,6 +46,7 @@ def _grid(family, shape, vp, r_ref, tilt=0.0):
     return vx + RR * np.cos(TH), vy + RR * np.sin(TH), RR * dth
 
 
+@cache.disk
 def ruled_lines(gray, vp=None, families=FAMILIES, mask=None, sigma=1.0, contrast=0.07, min_len=18, gap=3,
                 r_ref=700.0, along=2.0, tilts=(-4.5, -3, -1.5, 0, 1.5, 3, 4.5), dedupe=2.0, mode='edge'):
     """Straight structural edges of a reference, as segments [(x0, y0, x1, y1, strength), ...] in its px.
@@ -174,6 +177,7 @@ def glow(bright, radius, power=1.5):
     return np.clip(1 - d / float(radius), 0, 1) ** power
 
 
+@cache.disk
 def stars(gray, mask, min_contrast=0.12, size=5, max_n=600):
     """The stars of a night sky: local maxima brighter than their surroundings by min_contrast, inside mask.
     Returns [(x, y, brightness above the sky)], brightest first."""

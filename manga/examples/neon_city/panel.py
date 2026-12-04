@@ -30,11 +30,15 @@ import numpy as np
 from PIL import Image
 from scipy import ndimage as nd
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..'))
-from manga import Sheet, Frame, tone, effects, geom, city, trace, PENS
+from manga import Sheet, Frame, tone, effects, geom, city, trace, PENS, cache
 import street as st
 import prep as prep_
 
+# round 20: the slow reference analysis is cached on disk, keyed on these files and the switches they read
+MEMO = cache.Script(__file__, 'street.py', 'prep.py')
+
 W, H, PPM = 2912, 1708, 8.0
+SEED = 3
 OX, OY = 80, 80
 RW, RH = 1920, 1080
 S = 2752 / RW
@@ -152,7 +156,7 @@ if NOHAND:
     crossrefl = np.zeros_like(crossrefl)
 
 
-def level_map():
+def _level_map():
     """The panel's tone levels and its solid black, both in reference px."""
     lv = np.zeros((RH, RW), np.float32)
     # sky: a soft gradation, not steps
@@ -326,6 +330,19 @@ def level_map():
     return lv, blk
 
 
+
+@MEMO
+def _level_map_cached():
+    lv, blk = _level_map()
+    return lv, blk, ROADDK, ROADLV
+
+
+def level_map():
+    """The panel's tone levels and its solid black, both in reference px (cached on disk: manga.cache)."""
+    global ROADDK, ROADLV
+    lv, blk, ROADDK, ROADLV = _level_map_cached()
+    return lv, blk
+
 def paper_floor():
     """The least tone a place may carry, by the reference's lightness: 0 only where it is near white."""
     Lb = nd.gaussian_filter(L, 1.5)
@@ -480,30 +497,45 @@ def neon(sh, variant=None):
     variant0 = variant or SIGN_VARIANT
     n = 0
     tb = nd.binary_dilation(tubes, iterations=1) & signs
+    from manga import frame as _fr
+    gw_all = nd.gaussian_filter(RAWL, 1.5)
+    gd_all = nd.gaussian_filter(RAWL, 0.8)
     for i, sl in enumerate(nd.find_objects(sign_lab), 1):
+        if _fr._WINDOW is not None:
+            # drawing one area (manga.quick): a sign entirely outside it adds nothing there
+            bx0, by0 = P(sl[1].start - 4, sl[0].start - 4)
+            bx1, by1 = P(sl[1].stop + 4, sl[0].stop + 4)
+            wx0, wy0, wx1, wy1 = _fr._WINDOW
+            if bx1 < wx0 or bx0 > wx1 or by1 < wy0 or by0 > wy1:
+                if (sign_lab[sl] == i).sum() >= 120:
+                    n += 1          # keep the stroke numbering (seeds) as the full drawing has it
+                continue
         m = sign_lab == i
         if m.sum() < 120:
             continue
+        cs = (slice(max(sl[0].start - 8, 0), sl[0].stop + 8), slice(max(sl[1].start - 8, 0), sl[1].stop + 8))
         hue_r, hue_g, hue_b = (ref[m].mean(0))
         t = tb & m
         variant = variant0
         if NOHAND and GLYPHS:
             # round 19: the glyphs as the redrawn reference draws them (white strokes, darker face), not v1's
             # colour tubes, which sit a little off and left the glyphs as faint outlines on a pale face
-            inner = nd.binary_erosion(m, iterations=4)
-            gw = nd.gaussian_filter(RAWL, 1.5)
-            gd = nd.gaussian_filter(RAWL, 0.8)
+            inner = np.zeros_like(m)
+            inner[cs] = nd.binary_erosion(m[cs], iterations=4)       # on the sign's own box: much faster
+            gw, gd = gw_all, gd_all
             # the glyphs' white strokes; v1's colour tubes added where they fit (they hold a stroke together
             # where the redrawn outline is faint)
             t = (inner & (gw > GLYPHT)) | (t & inner)
             fmed = float(np.median(gw[inner])) if inner.any() else 0.8
             # their outlines, as the reference draws them: grey on a pale face, so darker than the face, not black
             ink = inner & (gd < min(0.74, fmed - GLYPHD))
-            ink &= ~(nd.gaussian_filter(ink.astype(np.float32), 2.0) > 0.6)    # lines only, not dark edges
-            lab_, nl_ = nd.label(ink)
+            ic = ink[cs] & ~(nd.gaussian_filter(ink[cs].astype(np.float32), 2.0) > 0.6)   # lines, not dark edges
+            lab_, nl_ = nd.label(ic)
             if nl_:
-                sz = nd.sum(ink, lab_, range(1, nl_ + 1))
-                ink = np.isin(lab_, 1 + np.nonzero(sz >= 10)[0])
+                sz = nd.sum(ic, lab_, range(1, nl_ + 1))
+                ic = np.isin(lab_, 1 + np.nonzero(sz >= 10)[0])
+            ink = np.zeros_like(m)
+            ink[cs] = ic
             face = m & ~t & ~ink
             facev = float(np.median(gw[face])) if face.any() else 0.5
             lay(sh, m & ~t, float(np.clip(1 - facev, GLYPHF, 0.6)))   # a floor so the glyphs read
@@ -521,6 +553,8 @@ def neon(sh, variant=None):
         if variant in ('glow', 'dark', 'ink'):
             f = up(nd.gaussian_filter(t.astype(np.float32), 0.7))
             ys, xs = np.nonzero(upm(m))
+            if not ys.size:
+                continue        # the sign is outside the area being drawn (manga.quick)
             y0, y1, x0, x1 = ys.min() - 3, ys.max() + 4, xs.min() - 3, xs.max() + 4
             sub = f[y0:y1, x0:x1]
             for Pl in geom.outlines(sub, 0.5, 6):
@@ -533,6 +567,8 @@ def neon(sh, variant=None):
         # the sign's own edge
         f = up(nd.gaussian_filter(m.astype(np.float32), 1.0))
         ys, xs = np.nonzero(f > 0.5)
+        if not ys.size:
+            continue            # outside the area being drawn (manga.quick)
         y0, y1, x0, x1 = ys.min() - 3, ys.max() + 4, xs.min() - 3, xs.max() + 4
         for Pl in geom.outlines(f[y0:y1, x0:x1], 0.5, 20):
             Q = geom.simplify(Pl, 0.8)
@@ -728,9 +764,14 @@ def umbrellas(sh):
     dark = nd.gaussian_filter(L, 0.8) < 0.2
     if NOHAND:      # round 14: the redrawn figures are solid ink in the raw reference; its blur thinned them
         dark = nd.gaussian_filter(RAWL, 1.0) < 0.38
-    for k, (x0, y0, x1, y1) in enumerate(st.WALKERS):
-        m = np.zeros((RH, RW), bool)
-        m[y0:y1, x0:x1] = dark[y0:y1, x0:x1]
+    for k, (bx0, by0, bx1, by1) in enumerate(st.WALKERS):
+        # worked in the walker's box plus a margin (the same result as on the whole picture, much faster);
+        # x0..y1 are the box in that crop's coordinates
+        cs = (slice(max(by0 - 10, 0), by1 + 10), slice(max(bx0 - 10, 0), bx1 + 10))
+        ox_, oy_ = cs[1].start, cs[0].start
+        x0, y0, x1, y1 = bx0 - ox_, by0 - oy_, bx1 - ox_, by1 - oy_
+        m = np.zeros((cs[0].stop - oy_, cs[1].stop - ox_), bool)
+        m[y0:y1, x0:x1] = dark[by0:by1, bx0:bx1]
         if NOHAND:
             lab_, n_ = nd.label(m)
             if n_:
@@ -743,6 +784,9 @@ def umbrellas(sh):
                 m = lab_ == (1 + int(np.argmax(nd.sum(m, lab_, range(1, n_ + 1)))))
             m = nd.binary_fill_holes(nd.binary_closing(m, iterations=2))
         m = smooth(nd.binary_opening(m), 0.8)
+        mf = np.zeros((RH, RW), bool)
+        mf[cs] = m
+        m = mf
         sh.fill(upm(m))
         n += 1
         if NOHAND and m.any():
@@ -1198,6 +1242,7 @@ def reflections(sh):
 WIDE = float(os.environ.get('WIDE', 0.7))   # round 10: was 0.55, also took shop-front frames
 
 
+@MEMO
 def line_mask():
     """The reference's drawn lines apart from its dot screen: dark pixels that survive an opening with a 15 px line
     in some direction (dots are 2 px, lines are long), minus the dense dark places, which are black areas."""
@@ -1381,18 +1426,19 @@ def main():
     frag = os.environ.get('FRAG')
     if frag:
         x0, y0, x1, y1 = map(float, frag.split(','))
-        sh = Sheet(W, H, px_per_mm=PPM, seed=3)
-        out = draw(sh)
-        a, b = P(x0, y0), P(x1, y1)
-        box = tuple(int(v) for v in (*a, *b))
-        crop = sh.image().crop(box)
+        # round 20: only the area is drawn (tools.fragment, exact); FAST=1 is quicker and near-exact
+        from manga import tools
+        box = FR.page_box((x0, y0, x1, y1))
+        out = {}
+        crop = tools.fragment(lambda sh: out.update(draw(sh)), (W, H), box, px_per_mm=PPM, seed=SEED,
+                              fast=os.environ.get('FAST') == '1')
         rc = Image.open('ref-manga.png' if os.environ.get('LSRC') == 'manga' else 'ref.png').convert('RGB').resize((RW, RH)).crop((int(x0), int(y0), int(x1), int(y1))).resize(crop.size)
         im = Image.new('RGB', (crop.width * 2 + 10, crop.height), 'white')
         im.paste(rc, (0, 0)); im.paste(crop, (crop.width + 10, 0))
         im.save(os.environ.get('OUT', 'frag.png'))
         print(out, f'{time.time() - t:.0f}s')
         return
-    sh = Sheet(W, H, px_per_mm=PPM, seed=3, journal='page.jsonl')
+    sh = Sheet(W, H, px_per_mm=PPM, seed=SEED, journal='page.jsonl')
     out = draw(sh)
     sh.png('panel.png')
     sh.close()
