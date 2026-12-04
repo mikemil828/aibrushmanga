@@ -8,7 +8,10 @@ Two rules Michael set while reviewing, now measured instead of eyeballed:
 * Where two tones or patterns meet there is a drawn line or a gradual blend, never a bare cut.
   `blend_check` finds step edges between two inked areas that carry no ink line.
 
-Both take the drawing as a grey picture (anything `PIL.Image` opens, or an array, 1 = paper) and the reference
+`outline_check` finds strong reference edges that no ink line carries (a silhouette gone invisible), and
+`moire_check` looks for beating between overlapping dot tones in a 1-bit print. `report` runs the first three.
+
+All take the drawing as a grey picture (anything `PIL.Image` opens, or an array, 1 = paper) and the reference
 the same way. If the drawing is a whole page and the reference only fills part of it, pass the `Frame`
 (or a `box` in page px) and the drawing is cut to the reference's area and scaled to it first.
 
@@ -196,7 +199,8 @@ def blend_check(drawn, box=None, frame=None, sigma=3.0, step=0.2, reach=4, line_
     else:
         lines = np.asarray(lines, bool)
         if box is not None or frame is not None:
-            lines = lines[int(box[1]):int(box[3]), int(box[0]):int(box[2])]
+            x0, y0, x1, y1 = [int(round(v)) for v in box]
+            lines = lines[y0:y1, x0:x1]
     lines = nd.binary_dilation(lines, iterations=int(round(sigma)) + reach)
     if region is not None:
         edge &= np.asarray(region, bool)
@@ -222,6 +226,137 @@ def blend_check(drawn, box=None, frame=None, sigma=3.0, step=0.2, reach=4, line_
     return out
 
 
+def outline_check(drawn, ref, box=None, frame=None, lines=None, step=0.22, sigma=2.5, reach=4, min_len=18,
+                  min_area=60):
+    """Is every strong edge of the reference carried by an ink line? A silhouette that goes invisible (an ear, a
+    cheek, a sleeve against the background) shows up here.
+
+    An edge counts when the reference's blurred lightness changes by `step` or more across it. It is carried when
+    ink lies within `reach` px of it in the drawing (`lines`: the line work as a bool mask at the reference's
+    size or the page's, e.g. `line_mask(journal)`; without it, any dark pixel of the drawing counts, so a black
+    area or a dark tone also carries an edge). Gaps shorter than `min_len` px are ignored.
+
+    Returns dict: edge_px, carried (share 0..1), gaps (bool mask), gap_boxes (largest first), notes."""
+    d, r = to_reference(drawn, ref, box, frame)
+    rb = _blur_to(r, sigma)
+    gy, gx = nd.sobel(rb, 0) / 8, nd.sobel(rb, 1) / 8
+    mag = np.hypot(gx, gy)
+    hi = nd.maximum_filter(rb, 5) - nd.minimum_filter(rb, 5)
+    edge = (mag > step / 4) & (hi > step)
+    edge &= mag >= nd.maximum_filter(mag, 3) * 0.8             # thin: keep the crest of each edge
+    if lines is not None:
+        ink = np.asarray(lines, bool)
+        bx = box if box is not None else (None if frame is None else (frame.ox, frame.oy, frame.ox + frame.RW * frame.s,
+                                                                       frame.oy + frame.RH * frame.s))
+        if bx is not None and ink.shape[0] > d.shape[0] * 1.2:       # a whole-page mask: cut it to the same area
+            x0, y0, x1, y1 = [int(round(v)) for v in bx]
+            ink = ink[y0:y1, x0:x1]
+        if ink.shape != d.shape:
+            ink = np.asarray(Image.fromarray(ink.astype(np.uint8) * 255).resize((d.shape[1], d.shape[0]),
+                                                                              Image.BOX)) > 40
+    else:
+        ink = nd.gaussian_filter(d, 0.8) < 0.45
+    near = nd.binary_dilation(ink, iterations=int(reach)) if reach > 0 else ink
+    gaps = edge & ~near
+    lab, n = nd.label(nd.binary_dilation(gaps, iterations=3))
+    keep = np.zeros_like(gaps)
+    for i, sl in enumerate(nd.find_objects(lab), 1):
+        part = gaps[sl] & (lab[sl] == i)
+        if part.sum() >= min_len:
+            keep[sl] |= part
+    boxes = _boxes(nd.binary_dilation(keep, iterations=4), min_area=min_area)
+    ne, ng = int(edge.sum()), int(keep.sum())
+    carried = 1.0 - ng / max(ne, 1)
+    notes = []
+    if boxes:
+        notes.append(f'{carried:.0%} of the reference edges carry an ink line; {len(boxes)} stretch(es) of edge '
+                     f'go without one (largest at {boxes[0]}): ink a thin line there or let a tone step carry it')
+    else:
+        notes.append(f'{carried:.0%} of the reference edges carry an ink line; no gaps over {min_len}px')
+    return dict(edge_px=ne, carried=carried, gaps=keep, gap_boxes=boxes, notes=notes)
+
+
+def moire_check(drawn, period=None, box=None, tile=96, ripple=0.1, min_tiles=1):
+    """Look for beating between overlapping dot tones: blur the 1-bit drawing to one dot period and look for a
+    slow ripple where the tone should be even. `drawn` is the page (print scale is best); `period` the dot
+    pitch in px (default: read from the drawing's strongest high-frequency peak, usually 25 to 4 px).
+
+    Per tile of `tile` px: ripple = std of the drawing blurred to one dot period, after a plain gradient is fitted
+    out, relative to the tile's mean grey; tiles that are almost white or black or hold hard edges are ignored. A tile above
+    `ripple` has a pattern that shows on paper as woven or banded tone; its dominant ripple wavelength is given.
+
+    A first pass, not a verdict: a steep tone gradient also ripples, so look at the worst tiles by eye
+    (`tools.strip(img, [t[0] for t in r['flagged'][:8]])`).
+
+    Returns dict: period, tiles (list of (box, ripple, wavelength_px)) worst first, flagged (those over the
+    limit), notes."""
+    d = _grey(drawn)
+    if box is not None:
+        x0, y0, x1, y1 = [int(v) for v in box]
+        d = d[y0:y1, x0:x1]
+    if period is None:
+        # read the dot pitch from the most screen-like patch: a 512 px crop whose mean grey is mid-tone
+        best, c = None, d[:512, :512]
+        for yy in range(0, max(d.shape[0] - 512, 0) + 1, 256):
+            for xx in range(0, max(d.shape[1] - 512, 0) + 1, 256):
+                t = d[yy:yy + 512, xx:xx + 512]
+                score = abs(float(t.mean()) - 0.65) + (0.5 if t.std() < 0.2 else 0)
+                if best is None or score < best:
+                    best, c = score, t
+        F = np.abs(np.fft.rfft2(c - c.mean()))
+        fy = np.fft.fftfreq(c.shape[0])[:, None]
+        fx = np.fft.rfftfreq(c.shape[1])[None, :]
+        rad = np.hypot(fy, fx)
+        F[(rad < 1 / 16) | (rad > 0.45)] = 0
+        if F.max() > 0:
+            # a dot screen shows its pitch and, at higher frequency, its diagonal harmonics: take the lowest
+            # frequency peak that is at least half as strong as the strongest
+            strong = (F >= F.max() * 0.5) & (F > 0)
+            period = float(1 / rad[strong].min())
+        else:
+            period = 8.0
+    period = float(np.clip(period, 3, 30))
+    fine = nd.gaussian_filter(d, period * 1.6)          # a bit over one period: the dots themselves are gone
+    w = 2 * int(period) + 1
+    black_mass = nd.maximum_filter(d, w) < 0.1              # ink with no paper gap over two dot periods
+    paper_mass = nd.minimum_filter(d, w) > 0.9              # paper with no dot over two dot periods
+    res = []
+    H, W = d.shape
+    ox, oy = (int(box[0]), int(box[1])) if box is not None else (0, 0)
+    yy, xx = np.mgrid[0:tile, 0:tile]
+    A = np.column_stack([xx.ravel(), yy.ravel(), np.ones(tile * tile)])
+    pad = int(3 * period)                                 # the blur is unreliable at the picture's own border
+    for y in range(pad, H - tile - pad + 1, tile):
+        for x in range(pad, W - tile - pad + 1, tile):
+            t = fine[y:y + tile, x:x + tile]
+            m = float(t.mean())
+            if m < 0.12 or m > 0.92 or np.ptp(t) > 0.6:
+                continue                                  # near white, near black, or a hard edge in the tile
+            if black_mass[y:y + tile, x:x + tile].mean() > 0.01 or paper_mass[y:y + tile, x:x + tile].mean() > 0.2:
+                continue                                  # solid ink or a clear edge of the tone: not an even screen
+            coef = np.linalg.lstsq(A, t.ravel(), rcond=None)[0]
+            dif = (t.ravel() - A @ coef).reshape(tile, tile)      # a smooth gradient is not moire: take it out
+            rip = float(dif.std() / max(m, 0.05))
+            F = np.abs(np.fft.rfft2(dif - dif.mean()))
+            fy = np.fft.fftfreq(tile)[:, None]; fx = np.fft.rfftfreq(tile)[None, :]
+            F[0, 0] = 0
+            i = np.unravel_index(np.argmax(F), F.shape)
+            wl = float(1 / max(np.hypot(fy[i[0], 0], fx[0, i[1]]), 1e-3))
+            res.append(((x + ox, y + oy, x + tile + ox, y + tile + oy), rip, wl))
+    res.sort(key=lambda t: -t[1])
+    flagged = [t for t in res if t[1] > ripple]
+    notes = []
+    if len(flagged) >= min_tiles:
+        b, rp, wl = flagged[0]
+        notes.append(f'{len(flagged)} of {len(res)} even-tone tiles ripple above {ripple} at one dot period '
+                     f'({period:.1f}px); worst {b} ripple {rp:.3f}, wavelength {wl:.0f}px: overlapping tones at '
+                     f'different angles or lpi beat here, or a steep tone gradient: look at the worst tiles, and match '
+                     f'angle and lpi or separate the tones')
+    else:
+        notes.append(f'no moire: {len(res)} even-tone tiles checked at a {period:.1f}px dot period')
+    return dict(period=period, tiles=res, flagged=flagged, notes=notes)
+
+
 def line_mask(journal, scale=1.0):
     """The line work alone, from a journal: replays only the strokes (journal `page.jsonl`) and returns a
     boolean mask the size of the sheet. Pass it to `blend_check(lines=...)`."""
@@ -244,7 +379,7 @@ def overlay(drawn, masks, out=None, colours=((255, 0, 0), (0, 120, 255))):
     return im
 
 
-def report(drawn, ref, box=None, frame=None, out=None, journal=None):
+def report(drawn, ref, box=None, frame=None, out=None, journal=None, outline=True):
     """Run both checks, print the notes, and save an overlay (red: too black, blue: too white, orange: bare cuts)
     when `out` is given. Returns (value_report, blend_check)."""
     vr = value_report(drawn, ref, box=box, frame=frame)
@@ -258,13 +393,17 @@ def report(drawn, ref, box=None, frame=None, out=None, journal=None):
     for k in ('too_black', 'too_white'):
         vr[k + '_page'] = np.asarray(Image.fromarray(vr[k].astype(np.uint8) * 255).resize(
             (d.shape[1], d.shape[0]), Image.NEAREST)) > 0
+    if outline:
+        oc = outline_check(drawn, ref, box=box, frame=frame, lines=line_mask(journal) if journal else None)
+        bc = dict(bc, outline=oc, notes=bc['notes'] + oc['notes'])
     for n in vr['notes'] + bc['notes']:
         print('-', n)
     if out:
         im = overlay(d, [vr['too_black_page'], vr['too_white_page']])
         a = np.asarray(im).copy()
         m = nd.binary_dilation(bc['cuts'], iterations=2)
-        a[m] = (255, 140, 0)
+        h, w = min(m.shape[0], a.shape[0]), min(m.shape[1], a.shape[1])        # a frame can round a pixel off
+        a[:h, :w][m[:h, :w]] = (255, 140, 0)
         Image.fromarray(a).save(out)
     return vr, bc
 

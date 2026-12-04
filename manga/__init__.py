@@ -12,11 +12,11 @@ from .sheet import Sheet
 from .pens import Pen, PENS
 from .hatch import hatch
 from .tone import tone
-from . import effects, prep, geom, trace, nature, water, tools, face, sketch, city
+from . import effects, prep, geom, trace, nature, water, tools, face, sketch, hair, city
 from .frame import Frame
 from . import settings
 
 settings.load()
 
 __all__ = ['Sheet', 'Pen', 'PENS', 'hatch', 'tone', 'effects', 'prep', 'geom', 'trace', 'nature', 'water', 'tools',
-           'face', 'Frame', 'settings']
+           'face', 'hair', 'city', 'Frame', 'settings']

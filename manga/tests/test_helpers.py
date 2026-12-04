@@ -622,3 +622,55 @@ def test_blend_check_finds_a_bare_cut_but_not_a_lined_one_or_a_blend(tmp_path):
     assert n['bare'] > 60
     assert n['line'] < 0.2 * n['bare']
     assert n['blend'] < 0.5 * n['bare']
+
+
+def test_hair_flow_follows_stripes():
+    from manga import hair
+    yy, xx = np.mgrid[:120, :120]
+    lum = (0.5 + 0.4 * np.sin(xx / 3.0)).astype(np.float32)          # vertical stripes: strands run up-down
+    m = np.ones((120, 120), bool)
+    ang = hair.flow(lum, m)
+    a = np.abs(np.cos(ang[30:90, 30:90]))                              # |cos| near 0 means vertical
+    assert np.median(a) < 0.2
+
+
+def test_hair_draw_tones_mask_and_scratches_slivers():
+    from manga import hair
+    sh = Sheet(200, 200, px_per_mm=8)
+    lum = np.full((200, 200), 0.3, np.float32)
+    yy, xx = np.mgrid[:200, :200]
+    lum[(np.abs(xx - 100) < 3) & (np.abs(yy - 100) < 20)] = 0.95      # one bright streak: a highlight
+    m = (xx - 100) ** 2 + (yy - 100) ** 2 < 80 ** 2
+    r = hair.draw(sh, lum, m, rng=np.random.default_rng(0))
+    assert r['strands'] > 5 and r['highlights'] >= 1
+    inner = nd.binary_erosion(m, iterations=6)
+    assert 0.3 < sh.ink[inner].mean() < 0.95                           # toned, not black, not paper
+    assert sh.ink[~nd.binary_dilation(m, iterations=3)].max() == 0     # nothing outside the hair
+
+
+def test_review_fixes_visible_runs_closed_loop_and_offpage():
+    from manga import geom
+    t = np.linspace(0, 2 * np.pi, 60)
+    loop = np.c_[50 + 20 * np.cos(t), 50 + 20 * np.sin(t)]
+    loop[-1] = loop[0]
+    assert len(geom.visible_runs(loop, np.ones((100, 100), bool), step=2.0, min_len=5.0)) == 1
+    line = [(-30.0, 10.0), (-5.0, 10.0)]
+    assert geom.visible_runs(line, np.ones((100, 100), bool), step=2.0) == []
+
+
+def test_review_fixes_pad_crop_and_frame_negative_origin():
+    from manga import tools
+    a = np.ones((10, 10), bool)
+    c = tools._pad_crop(a, (-4, -4, 6, 6))
+    assert c.shape == (10, 10) and c[:4].sum() == 0 and c[4:, 4:].all()
+    parts = {'a': a}
+    assert tools.classmap(parts, (-5, -5, 15, 15)).size == (20, 20)
+
+
+def test_review_fixes_build_hash_sees_panel_script(tmp_path):
+    from manga import build
+    s = tmp_path / 'panel.py'
+    s.write_text('x = 1\n')
+    k1 = build.inputs_hash(str(s))
+    s.write_text('x = 2\n')
+    assert build.inputs_hash(str(s)) != k1

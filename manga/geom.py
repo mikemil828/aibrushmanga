@@ -11,14 +11,12 @@ def catmull(pts, per=12):
         t = np.linspace(0, 1, max(per, 2))[:, None]
         return P[0] + (P[1] - P[0]) * t
     P = np.vstack([2 * P[0] - P[1], P, 2 * P[-1] - P[-2]])
-    t = np.linspace(0, 1, per, endpoint=False)[:, None]
-    out = []
-    for i in range(1, len(P) - 2):
-        p0, p1, p2, p3 = P[i - 1], P[i], P[i + 1], P[i + 2]
-        out.append(0.5 * (2 * p1 + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t ** 2
-                          + (-p0 + 3 * p1 - 3 * p2 + p3) * t ** 3))
-    out.append(P[-2][None])
-    return np.vstack(out)
+    t = np.linspace(0, 1, per, endpoint=False)[None, :, None]
+    # every span at once (span, t, column); the same arithmetic as one span at a time
+    p0, p1, p2, p3 = (P[k:len(P) - 3 + k, None, :] for k in range(4))
+    out = 0.5 * (2 * p1 + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t ** 2
+                 + (-p0 + 3 * p1 - 3 * p2 + p3) * t ** 3)
+    return np.vstack([out.reshape(-1, P.shape[1]), P[-2][None]])
 
 
 def arclen(P):
@@ -148,7 +146,7 @@ def simplify(P, tol=1.0):
 def visible_runs(pts, visible, step=3.0, min_len=0.0):
     """Split a polyline into the runs that lie on `visible` (a bool mask, page px), resampled every `step` px.
 
-    Each run is a list of (x, y); runs shorter than `min_len` px end to end (stubs) are dropped. Use it for any
+    Each run is a list of (x, y); runs shorter than `min_len` px along their length (stubs; a closed loop counts by its length) are dropped. Use it for any
     line that may pass behind something or off a shape's edge: a strand that leaves the hair, an edge that
     crosses the body's outline. Joining across the gap would draw a stray bridge; a stub reads as a dirt mark.
     """
@@ -160,7 +158,7 @@ def visible_runs(pts, visible, step=3.0, min_len=0.0):
     Q = resample(P, step)[0] if arclen(P)[-1] > step else P
     xi = np.clip(np.round(Q[:, 0]).astype(int), 0, W - 1)
     yi = np.clip(np.round(Q[:, 1]).astype(int), 0, H - 1)
-    on = m[yi, xi]
+    on = m[yi, xi] & (Q[:, 0] > -0.5) & (Q[:, 0] < W - 0.5) & (Q[:, 1] > -0.5) & (Q[:, 1] < H - 0.5)  # off the page is not visible
     runs, cur = [], []
     for q, v in zip(Q, on):
         if v:
@@ -169,4 +167,4 @@ def visible_runs(pts, visible, step=3.0, min_len=0.0):
             runs.append(cur)
             cur = []
     runs.append(cur)
-    return [r for r in runs if len(r) > 1 and np.hypot(r[-1][0] - r[0][0], r[-1][1] - r[0][1]) >= min_len]
+    return [r for r in runs if len(r) > 1 and arclen(np.asarray(r))[-1] >= min_len]

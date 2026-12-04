@@ -1,0 +1,7 @@
+{
+ "_note": "Joints marked by hand on Michael's reference sheets (1920 x 1088 px), for the pose_construction example. Hand order: 0 wrist; thumb 1-4; index 5-8; middle 9-12; ring 13-16; little 17-20. Head points: eye centres as seen, nose tip, chin.",
+ "open_palm": {"source": "hand-poses.png", "points": [[375,465],[445,395],[470,325],[495,270],[510,235],[395,315],[375,230],[360,165],[343,100],[340,305],[300,225],[275,165],[255,107],[305,325],[270,250],[247,195],[227,147],[285,345],[245,295],[213,268],[188,245]]},
+ "head_front": {"source": "head-angles.png", "eye_l": [270,222], "eye_r": [410,222], "nose": [340,282], "chin": [338,358]},
+ "head_three_quarter": {"source": "head-angles.png", "eye_l": [845,232], "eye_r": [947,217], "nose": [862,267], "chin": [878,357]},
+ "head_looking_up": {"source": "head-angles.png", "eye_l": [1527,662], "eye_r": [1645,662], "nose": [1576,652], "chin": [1585,752]}
+}

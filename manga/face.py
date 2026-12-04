@@ -13,6 +13,8 @@ hand, so an expression is data that can be changed.
     face.iris(sh, iris_mask, levels, pupil=m, lights=m) # cel-shaded iris, rim, streaks, pupil, catch-lights
     face.eye_white(sh, white_mask, lash_mask)           # the lid's cast shadow on the white
     face.manga_iris(sh, iris_mask, pupil=m, lights=m)   # mostly paper: black top, fading tone, small pupil
+    face.round_iris(sh, fr, iris, pupil, light)         # a round iris drawn whole (eye sheet): rim, bands, streaks
+    face.reserve_iris(sh, fr, iris)                     # keep traced lines out of it (call before tracing)
     face.open_mouth(sh, inside, tongue=m)               # black inside, toned tongue, clean teeth
     face.blush(sh, (cx, cy), rx, ry, n=7)               # slanted hatch on a cheek
     face.gloom(sh, mask)                                # vertical line tone and falling lines: dread
@@ -522,3 +524,77 @@ def sweat(sh, at, size, tilt=0.0):
     sh.stroke(np.column_stack([X, Y, np.full(len(X), 0.55)]), pen='maru', taper=(0, 0))
     hl = [(cx - w * 0.18, cy + h * 0.05), (cx - w * 0.2, cy + h * 0.22), (cx - w * 0.05, cy + h * 0.33)]
     sh.stroke(hl, pen='maru', pressure=0.3, taper=(0.4, 0.6))
+
+
+def _ellipse_mask(fr, c, rx, ry, box=None):
+    """Page mask of an ellipse given in reference px (centre c, radii rx, ry)."""
+    YY, XX = np.mgrid[:fr.H, :fr.W]
+    u = (XX - fr.ox) / fr.s - c[0]
+    v = (YY - fr.oy) / fr.s - c[1]
+    return (u / rx) ** 2 + (v / ry) ** 2 <= 1
+
+
+def reserve_iris(sh, fr, iris, pad_ref=5.0):
+    """Reserve a round iris (cx, cy, rx, ry in reference px) and a pad round it on the sheet, so tracing done after
+    this (trace.ink_line_art) leaves it alone: round_iris draws its own true rim, and a traced rim on top of it
+    bends it (cherry blossom, round 6). Call before the trace."""
+    m = _ellipse_mask(fr, iris[:2], iris[2], iris[3])
+    sh.reserve(m, pad_px=int(pad_ref * fr.s))
+    return m
+
+
+@in_part('eyes')
+def round_iris(sh, fr, iris, pupil, light, cover=None, lpi=85, seed=0, rim=0.96, rim_pen='g_pen',
+               rim_pressure=1.0, streaks=9, small_lights=((0.45, 0.42, 0.11), (-0.40, 0.30, 0.07)), mask=None):
+    """A round manga iris drawn whole, the way Michael's eye sheet draws it (cherry blossom, round 4): a dark
+    outer band round a lighter ring, the darkest tone under the lid, a light crescent low in the iris with thin
+    white streaks fanning down from the pupil, a tall oval pupil, one big catch-light and small ones, and a heavy
+    rim that is one true circle. A finer screen (`lpi`) than the page's, so the eye is the sharpest thing on it.
+
+    All shapes in reference px through the Frame `fr`: iris (cx, cy, rx, ry), pupil (cx, cy, rx, ry), light
+    (cx, cy, r). cover: page mask where the rim must not be inked (the lash band over it, grown a little);
+    mask: the visible iris as a page mask (default the whole ellipse). Returns the iris mask."""
+    ix, iy, irx, iry = iris
+    px, py, prx, pry = pupil
+    m = _ellipse_mask(fr, (ix, iy), irx, iry) if mask is None else np.asarray(mask, bool)
+    YY, XX = np.mgrid[:fr.H, :fr.W]
+    xx, yy = (XX - fr.ox) / fr.s, (YY - fr.oy) / fr.s                     # reference px
+    u, v = (xx - ix) / irx, (yy - iy) / iry
+    r = np.sqrt(u * u + v * v)
+    lv = np.where(r > 0.72, 0.72, 0.46)                                   # dark outer band, lighter ring inside
+    lv = np.where(v < -0.25, np.maximum(lv, 0.78 - 0.5 * (v + 0.25)), lv)  # darkest under the lid
+    cres = np.clip(1 - np.hypot((xx - px) / (0.62 * irx), (yy - (py + 0.55 * iry)) / (0.38 * iry)), 0, 1)
+    lv = lv * (1 - 0.85 * np.clip(cres * 2.2, 0, 1))                      # the light crescent low in the iris
+    lv = nd.gaussian_filter(lv.astype(np.float32), 1.2)
+    sh.fill(m, mode='white')
+    tone(sh, m, level=np.where(m, lv, 0).astype(np.float32), lpi=lpi)
+    rng = np.random.default_rng(seed)
+    for a in np.linspace(0.18 * np.pi, 0.82 * np.pi, streaks) + rng.normal(0, 0.05, streaks):   # scraped white
+        r0, r1 = 0.42, rng.uniform(0.66, 0.8)
+        p0 = fr.P(px + r0 * irx * np.cos(a), py + r0 * iry * np.sin(a))
+        p1 = fr.P(px + r1 * irx * np.cos(a), py + r1 * iry * np.sin(a))
+        sh.stroke([p0, p1], pen='maru', pressure=0.3, mode='white', taper=(0.2, 0.4))
+    ink_shape(sh, _ellipse_mask(fr, (px, py), prx, pry) & m, sigma=1.0)
+    # the rim: one true circle, inked in runs only where nothing covers it (no bends from a traced mask)
+    th = np.linspace(0, 2 * np.pi, 240, endpoint=False)
+    pts = fr.pts(np.column_stack([ix + rim * irx * np.cos(th), iy + rim * iry * np.sin(th)]))
+    vis = np.ones((fr.H, fr.W), bool) if cover is None else ~np.asarray(cover, bool)
+    ok = np.array([vis[int(round(y)), int(round(x))] for x, y in pts])
+    k0 = int(np.argmin(ok)) if not ok.all() else 0
+    pts = pts[k0:] + pts[:k0]; ok = np.roll(ok, -k0)
+    closed = bool(ok.all())
+    run = []
+    for p, o in zip(pts + ([pts[0]] if closed else []), list(ok) + ([True] if closed else [])):
+        if o:
+            run.append(p)
+        elif len(run) > 3:
+            sh.stroke(run, pen=rim_pen, pressure=rim_pressure, taper=(0.6, 0.6)); run = []
+        else:
+            run = []
+    if len(run) > 3:
+        sh.stroke(run, pen=rim_pen, pressure=rim_pressure, taper=(0.6, 0.6))
+    lx, ly, lr = light
+    sh.fill(_ellipse_mask(fr, (lx, ly), lr * 1.15, lr * 1.05), mode='white')
+    for dx, dy, rr in small_lights:
+        sh.fill(_ellipse_mask(fr, (ix + dx * irx, iy + dy * iry), rr * irx, rr * irx) & m, mode='white')
+    return m

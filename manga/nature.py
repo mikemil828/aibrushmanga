@@ -222,7 +222,11 @@ class _Ident:
     """Stand-in for a Frame when the caller draws in page px: points and masks pass through."""
     lpi = 60.0
     P = staticmethod(lambda x, y: (x, y))
-    upm = staticmethod(lambda m: m)
+    s = 1.0
+    upm = staticmethod(lambda m, soft=0.0: (nd.gaussian_filter(np.asarray(m, np.float32), soft) > 0.5) if soft > 0
+                       else m)
+    cov = staticmethod(lambda m, soft=0.8: np.clip((nd.gaussian_filter(np.asarray(m, np.float32), max(soft, 0.3))
+                                                    - 0.5) * max(soft, 0.3) * 2.5 + 0.5, 0.0, 1.0))
 
 
 def _tone(sh, mask, level, lpi, **kw):

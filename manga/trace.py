@@ -109,18 +109,27 @@ def trace(skel):
 
 @configurable('trace.ink_line_art')
 def ink_line_art(sheet, lines, pens=('maru', 'g_pen'), split_mm=0.25, min_len_px=4.0, beta_px=3.0, tol=0.6,
-                 seed=0, weight=1.3, min_px=1.3, even=0.0):
+                 seed=0, weight=1.3, min_px=1.3, even=0.0, respect_reserved=True, smooth_px=0.0):
     """Draw a line mask (bool, base px) as pen strokes.
 
     pens     -- (thin pen, thick pen): lines narrower than split_mm get the first.
     beta_px  -- parts of the mask thicker than 2*beta_px are solid black areas, not lines: they are filled, not
                 stroked. Returns (strokes, beta_mask).
+    respect_reserved -- leave out the areas hand-drawn parts reserved on the sheet (Sheet.reserve), so a traced
+                line never lands on a drawn iris, blossom or weave.
     even     -- 0..1: how far each line's width is pulled to its own median. The traced mask swells where
                 lines meet or blur; an inker's hand keeps a line's weight and changes it gradually.
+    smooth_px -- smooth each traced path along its length by this many px (ends kept in place). A skeleton
+                follows the mask's pixel steps, and an enlarged reference makes those steps visible as jaggies
+                along the line; an inker's line is one smooth pull. 2-3 px removes them.
     """
     from .pens import get as get_pen
     rng = np.random.default_rng(seed)
     m = np.asarray(lines, bool)
+    res = getattr(sheet, 'reserved', None)
+    res = res() if callable(res) else None
+    if respect_reserved and res is not None and res.shape == m.shape:
+        m = m & ~res
     dist = nd.distance_transform_edt(m)
     beta = nd.binary_dilation(dist > beta_px, iterations=int(np.ceil(beta_px)))
     beta &= m
@@ -133,6 +142,12 @@ def ink_line_art(sheet, lines, pens=('maru', 'g_pen'), split_mm=0.25, min_len_px
             continue
         Q = geom.simplify(P, tol)
         if len(Q) > 2 or geom.arclen(Q)[-1] > 2:
+            if smooth_px > 0 and len(P) > 3:
+                P1, _ = geom.resample(P, 1.0)
+                if len(P1) > 3:
+                    sm = nd.gaussian_filter1d(P1, smooth_px, axis=0, mode='nearest')
+                    sm[0], sm[-1] = P1[0], P1[-1]
+                    P = sm
             Qd, _ = geom.resample(P, 3.0)
             r = dist[np.clip(Qd[:, 1].round().astype(int), 0, m.shape[0] - 1),
                      np.clip(Qd[:, 0].round().astype(int), 0, m.shape[1] - 1)]
