@@ -84,6 +84,12 @@ Every pull request merged into `main` gets a GitHub release (patch bump by defau
   lines up with it): leaves, canopy, rocks, far signs, a taxi from three angles, soft cloth, poles, signals, crossings, wet
   road, left hands and new hand poses, and the far side of the head. Kept in the project files under `manga/references/`;
   `manga/REFERENCES-WANTED.md` lists what arrived.
+- **Samurai duel (#18).** A tall night panel drawn from a screened ComfyUI reference and its colour original
+  (`examples/samurai_duel/`): the colour original is registered to the reference with an affine fit, the faces come
+  from the reference's own dark pixels, the blades are fitted as smooth edges round a hand-read centre line, and
+  the night sky and wet stones keep a light tone instead of paper.
+- **Faster tests (#25, #26).** The default `pytest manga/tests` run is about 9 s (about 5.5 s with
+  `pytest-xdist`, `-n auto`); the print-test page is marked `slow` and still runs in CI.
 - **Body pose library and 3D figure (#21, v0.1.15).** 52 whole-body poses from Krea references in
   `manga/pose_library/bodies.json` (`pose.body_pose`, `detect_body`), hand-marked joints for the three poses the
   generator would not make, and a 3D mannequin: `sketch.figure` with turning ribcage and pelvis, tapered tube limbs
@@ -138,8 +144,7 @@ Every pull request merged into `main` gets a GitHub release (patch bump by defau
 - **2026-11-27, the manga engine (#1).** Pens, tone, hatching, effects, panels, journal replay and the pool page.
 
 
-Not merged yet: a neon city street panel with `manga.city` (ruled buildings, neon glow, stars, rain) in #10, and a
-night samurai duel panel in #18.
+Not merged yet: a neon city street panel with `manga.city` (ruled buildings, neon glow, stars, rain) in #10.
 
 What it can't do yet (real photos, curved hatching spacing, vertical lettering, moiré checks) is listed at the
 end of `manga/README.md`.
