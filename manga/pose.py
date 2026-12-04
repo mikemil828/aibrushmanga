@@ -257,7 +257,7 @@ def _grid():
         rows = []
         for t in np.linspace(-0.9, 0.9, 37):
             for n in np.linspace(-2, 2, 41):
-                h = sketch.head(None, (0, 0), 1.0, turn=t, nod=n, draw=False)
+                h = sketch.head(None, (0, 0), 1.0, turn=t, nod=n, draw=False, _points_only=True)
                 f, mid, ex, d, down = _feats(*(np.asarray(h[k], float) for k in ('eye_l', 'eye_r', 'nose', 'chin')))
                 rows.append((t, n, f[0], f[1], d, down, mid[0], mid[1]))
         _GRID = np.array(rows)

@@ -433,6 +433,9 @@ def _raster_capsules(xy, r, s, need_su=False):
     S = np.zeros((H, W), np.float32) if need_su else None
     U = np.zeros((H, W), np.float32) if need_su else None
     n = len(xy)
+    if not need_su:
+        _raster_capsules_batched(cov, xy, r, x0, y0)
+        return cov, x0, y0, S, U
     for i in range(n - 1):
         a, b = xy[i], xy[i + 1]
         ra, rb = r[i], r[i + 1]
@@ -470,3 +473,68 @@ def _raster_capsules(xy, r, s, need_su=False):
         else:
             np.maximum(sl, c, out=sl)
     return cov, x0, y0, S, U
+
+
+_BATCH = 1 << 20          # pixels x segments rasterized in one numpy pass
+_SMALL = 1024             # boxes (px) past this are drawn one at a time: the numpy calls no longer dominate
+
+
+def _raster_capsules_batched(cov, xy, r, x0, y0):
+    """The coverage loop of _raster_capsules, many segments per numpy pass: each segment is drawn over its
+    own box (padded to the largest box of its batch, the padding masked off) and max-ed into cov. Every
+    pixel gets exactly the value the one-segment-at-a-time loop gives it; it is only faster."""
+    H, W = cov.shape
+    a, b = xy[:-1], xy[1:]
+    ra, rb = r[:-1], r[1:]
+    rr_max = np.maximum(ra, rb)
+    m = rr_max + 1.5
+    lo = np.minimum(a, b) - m[:, None]
+    hi = np.maximum(a, b) + m[:, None]
+    bx0 = np.maximum(np.floor(lo[:, 0]).astype(int) - x0, 0)
+    by0 = np.maximum(np.floor(lo[:, 1]).astype(int) - y0, 0)
+    bx1 = np.minimum(np.ceil(hi[:, 0]).astype(int) - x0 + 1, W)
+    by1 = np.minimum(np.ceil(hi[:, 1]).astype(int) - y0 + 1, H)
+    bw, bh = np.maximum(bx1 - bx0, 0), np.maximum(by1 - by0, 0)
+    segs = np.nonzero((rr_max > 0.02) & (bw > 0) & (bh > 0))[0]
+    flat = cov.reshape(-1)
+    i = 0
+    while i < len(segs):
+        # grow the batch while padding every box to the largest wastes at most half the work
+        k = segs[i]
+        mw, mh, own = bw[k], bh[k], bw[k] * bh[k]
+        j = i + 1
+        while j < len(segs) and own <= _SMALL:
+            k = segs[j]
+            nw, nh = max(mw, bw[k]), max(mh, bh[k])
+            n = j - i + 1
+            if nw * nh * n > max(2 * (own + bw[k] * bh[k]), 64 * n) or nw * nh * n > _BATCH:
+                break
+            mw, mh, own = nw, nh, own + bw[k] * bh[k]
+            j += 1
+        ks = segs[i:j]
+        gx = bx0[ks][:, None, None] + np.arange(mw)[None, None, :]
+        gy = by0[ks][:, None, None] + np.arange(mh)[None, :, None]
+        X = gx.astype(np.float32) + x0 + 0.5
+        Y = gy.astype(np.float32) + y0 + 0.5
+        A, B = a[ks], b[ks]
+        ax, ay = A[:, 0, None, None], A[:, 1, None, None]
+        abx, aby = (B[:, 0] - A[:, 0])[:, None, None], (B[:, 1] - A[:, 1])[:, None, None]
+        L2 = abx * abx + aby * aby
+        px, py = X - ax, Y - ay
+        zero = L2 < 1e-12
+        t = np.clip((px * abx + py * aby) / np.where(zero, 1.0, L2), 0, 1)
+        if zero.any():
+            t = np.where(zero, 0.0, t)
+        dx, dy = px - t * abx, py - t * aby
+        d = np.sqrt(dx * dx + dy * dy)
+        ra_, rb_ = ra[ks][:, None, None], rb[ks][:, None, None]
+        rr = ra_ + (rb_ - ra_) * t
+        c = np.clip(np.maximum(rr, 0.5) + 0.5 - d, 0, 1) * np.minimum(1.0, 2.0 * rr)
+        if j - i == 1:          # a lone (large) box: max it straight into its slice
+            k = ks[0]
+            sl = cov[by0[k]:by1[k], bx0[k]:bx1[k]]
+            np.maximum(sl, c[0], out=sl)
+        else:
+            keep = (gx < bx1[ks][:, None, None]) & (gy < by1[ks][:, None, None])
+            np.maximum.at(flat, (gy * W + gx)[keep], c[keep].astype(np.float32))
+        i = j
