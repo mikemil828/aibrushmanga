@@ -113,7 +113,7 @@ def _resample(pts, n):
     return np.stack([np.interp(t, d, pts[:, k]) for k in range(pts.shape[1])], 1)
 
 
-def head(sh, c, r, turn=0.0, tilt=0.0, nod=0.0, pressure=0.35, draw=True, seed=None):
+def head(sh, c, r, turn=0.0, tilt=0.0, nod=0.0, pressure=0.35, draw=True, seed=None, _points_only=False):
     """Construct a manga head the Loomis way: a ball for the cranium, sliced flat at the sides (the side
     planes), a centre line and a brow line wrapped round it, the jaw hung from below the side plane to the
     chin, and feature lines across the face. It is built in 3D and turned, so it holds from facing us to a
@@ -137,6 +137,9 @@ def head(sh, c, r, turn=0.0, tilt=0.0, nod=0.0, pressure=0.35, draw=True, seed=N
     the far side is the viewer's right), 'lines' (brow, eye, nose and mouth lines across the face),
     'eye_ball_l/r' ((centre, radius) on the page), and 'project' / 'facing': the head's own projection of
     head-unit 3D points, and a test of whether normals face the viewer, for building hair and features on it.
+
+    _points_only -- internal (pose's angle grid): skip the side planes and ears and stop once the eyes, brows,
+             nose, mouth and chin are placed, returning only those (exactly as a full call places them).
     """
     c = np.asarray(c, float)
     yaw = np.arcsin(np.clip(turn, -1.0, 1.0))
@@ -151,12 +154,18 @@ def head(sh, c, r, turn=0.0, tilt=0.0, nod=0.0, pressure=0.35, draw=True, seed=N
         x, y, z = v[..., 0], v[..., 1], v[..., 2]
         x, z = cy * x + sy * z, -sy * x + cy * z                  # turn
         y, z = cp * y + sp * z, -sp * y + cp * z                  # nod (positive: chin toward the chest)
-        return np.stack([x, y, z], -1)
+        out = np.empty(v.shape[:-1] + (3,))
+        out[..., 0], out[..., 1], out[..., 2] = x, y, z
+        return out
+
+    rot_pivot0 = rot(pivot) * 0
 
     def proj(v):
-        v = rot(np.asarray(v, float) - pivot) + rot(pivot) * 0 + pivot
+        v = rot(np.asarray(v, float) - pivot) + rot_pivot0 + pivot
         x, y = v[..., 0] * r, v[..., 1] * r
-        return np.stack([c[0] + cr * x - sr * y, c[1] + sr * x + cr * y], -1), v[..., 2]
+        out = np.empty(v.shape[:-1] + (2,))
+        out[..., 0], out[..., 1] = c[0] + cr * x - sr * y, c[1] + sr * x + cr * y
+        return out, v[..., 2]
 
     def facing(n):
         return rot(n)[..., 2]
@@ -184,7 +193,7 @@ def head(sh, c, r, turn=0.0, tilt=0.0, nod=0.0, pressure=0.35, draw=True, seed=N
     # side planes and ears
     rad = np.sqrt(1 - SIDE * SIDE)
     th = np.linspace(0, 2 * np.pi, 41)
-    for e, sx in (('l', -1), ('r', 1)):
+    for e, sx in ((('l', -1), ('r', 1)) if not _points_only else ()):
         n_side = np.array([sx, 0.0, 0.0])
         vis = facing(n_side) > 0.02
         disc = np.stack([np.full_like(th, sx * SIDE), rad * np.sin(th), rad * np.cos(th)], 1)
@@ -287,6 +296,8 @@ def head(sh, c, r, turn=0.0, tilt=0.0, nod=0.0, pressure=0.35, draw=True, seed=N
         out['eye_ball_' + e] = (tuple(proj(ball)[0]), re * r)     # eyeball centre and radius on the page
     for k in ('nose', 'mouth', 'chin'):
         out[k] = tuple(P(0.0, HEAD[k])[0])
+    if _points_only:
+        return out
     out['hairline'] = across(HEAD['hairline'], 0.62)
     out['lines'] = {k: across(HEAD[k], 0.78 if k in ('brow', 'eye') else 0.42) for k in ('brow', 'eye', 'nose', 'mouth')}
     # face outline. Each side: cheek then jaw, seen where its surface faces us; on the side turned away, the

@@ -355,9 +355,11 @@ six-angle sheet, the forest path, the cherry-blossom girl) and grouped by stage.
 
 ## Tests
 
-`python3 -m pytest manga/tests -q` (about 5 s). They check that strokes land where they should at the right
+`python3 -m pytest manga/tests -q` (a few seconds). They check that strokes land where they should at the right
 width in mm, that flat tones cover the right share of paper, that clips and white-out work, and that a journal
-replays to the same sheet at x1 and x2. GitHub runs them on every push that touches `manga/`.
+replays to the same sheet at x1 and x2. Tests marked `slow` (a whole print test page drawn, scanned and measured
+back) are skipped by default: `-m slow` runs only those, `-m "slow or not slow"` runs everything. GitHub runs
+everything, slow ones included, on every push that touches `manga/`.
 
 ## What it can't do yet
 

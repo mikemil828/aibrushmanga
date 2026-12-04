@@ -2,12 +2,14 @@
 import re
 
 import numpy as np
+import pytest
 from PIL import Image
 from scipy import ndimage as nd
 
 from manga import printtest
 
 
+@pytest.mark.slow                 # a whole page drawn, scanned and measured: about 4-7 s
 def test_make_and_analyze_fake_scan(tmp_path):
     dpi = 150
     sh = printtest.make(dpi, str(tmp_path / 'page.png'))
