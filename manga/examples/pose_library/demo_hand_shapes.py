@@ -20,7 +20,7 @@ def main():
     for i, name in enumerate(names):
         c = ((i % cols + 0.5) * CELL, (i // cols + 0.5) * CELL)
         hp = pose.hand_pose(name, centre=c, size=0.78 * CELL)
-        hk = handkit.place(name, hp['points'])
+        hk = handkit.place(name, hp['points'], slim_k=float(os.environ.get('SLIM', '0')))
         handkit.draw(sh, hk, width=2.6, seed=i)
         effects.caption(sh, (c[0] - 0.45 * CELL, c[1] + 0.4 * CELL), name, size_mm=2.2, box=False)
     sh.png(out)

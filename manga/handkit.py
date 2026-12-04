@@ -56,9 +56,48 @@ def _fit(A, B, reflect):
     return f, err, s
 
 
-def place(name, points):
+FINGERS = [(1, 2, 3, 4), (5, 6, 7, 8), (9, 10, 11, 12), (13, 14, 15, 16), (17, 18, 19, 20)]
+
+
+def slim(P, L, k=0.3, palm=0.5, reach=14.0):
+    """Anime proportions for a traced hand: pull the outline in toward each finger's bones by `k` (0.3 = fingers
+    30% narrower) and the palm's sides in toward its middle by palm * k. The traced shapes come from photos, whose
+    hands are wider and squarer than a manga hand. P: points (N, 2) and L: the pose's joints (21, 2), both in the
+    library's units (wrist to middle knuckle = 100). Each point moves by a blend over the nearby bones (weights fall
+    off over `reach` units), so the outline stays smooth where fingers meet the palm."""
+    P = np.asarray(P, float)
+    if k <= 0 or len(P) == 0:
+        return P
+    disp = np.zeros_like(P)
+    wsum = np.zeros(len(P))
+    for ch in FINGERS:
+        for j, (a, b) in enumerate(zip(ch[:-1], ch[1:])):
+            A, B = L[a], L[b]
+            ab = B - A
+            t = np.clip(((P - A) @ ab) / (ab @ ab + 1e-9), 0, 1)
+            Q = A + t[:, None] * ab
+            d = np.linalg.norm(P - Q, axis=1)
+            w = np.exp(-(d / reach) ** 2)
+            # the base bone of a finger blends from the palm (no pull at the knuckle) to the full pull; the thumb's
+            # base bone sits inside the palm: no pull there
+            amt = k * (t if j == 0 else np.ones_like(t)) * (0.0 if (ch[0] == 1 and j == 0) else 1.0)
+            disp += (w * amt)[:, None] * (Q - P)
+            wsum += w
+    # the palm: its sides in toward the wrist-middle-knuckle axis, more toward the knuckles
+    A, B = L[0], L[9]
+    ab = B - A
+    t = np.clip(((P - A) @ ab) / (ab @ ab + 1e-9), 0, 1.2)
+    Q = A + t[:, None] * ab
+    wp = np.full(len(P), np.exp(-1.0))
+    disp += wp[:, None] * (Q - P) * palm * k * np.clip(t, 0.3, 1.0)[:, None]
+    wsum += wp
+    return P + disp / np.maximum(wsum, 1e-9)[:, None]
+
+
+def place(name, points, slim_k=0.0):
     """The traced shape of library pose `name`, laid on a placed pose's joints `points` (21, 2). Returns
-    {'outline', 'lines', 'wrist_cut', 'scale', 'mask'} or None when the pose has no traced shape."""
+    {'outline', 'lines', 'wrist_cut', 'scale', 'mask'} or None when the pose has no traced shape. slim_k > 0
+    narrows fingers and palm toward anime proportions (see slim)."""
     lib = shapes()
     if name not in lib:
         return None
@@ -67,8 +106,8 @@ def place(name, points):
     B = np.asarray(points, float)
     f, err, s = min((_fit(L, B, r) for r in (False, True)), key=lambda t: t[1])
     e = lib[name]
-    out = f(np.asarray(e['outline'], float))
-    lines = [f(np.asarray(pl, float)) for pl in e['lines']]
+    out = f(slim(e['outline'], L, slim_k))
+    lines = [f(slim(pl, L, slim_k)) for pl in e['lines']]
     # the outline's cut across the wrist (where the forearm carries on): points behind the wrist joint
     u = L[9] - L[0]
     u = u / np.linalg.norm(u)

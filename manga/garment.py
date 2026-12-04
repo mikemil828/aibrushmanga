@@ -97,3 +97,31 @@ def blouse(sF, sN, neck_c, waist_y, BR, far=-1, raised=None, bust=0.22, loose=0.
                tuple(_lerp(ub0, ub1, 0.4) + np.array([0, 0.32 * BR]))]]
     return {'outline': outline, 'folds': folds, 'shadow': shadow, 'hem': [tuple(map(float, p)) for p in hem],
             'apex': tuple(apexF)}
+
+
+def resample(line, step):
+    """A polyline resampled every `step` px (an (N, 2) array)."""
+    P = np.asarray(line, float)
+    d = np.r_[0, np.cumsum(np.linalg.norm(np.diff(P, axis=0), axis=1))]
+    s = np.arange(0, d[-1] + 1e-9, step)
+    return np.stack([np.interp(s, d, P[:, 0]), np.interp(s, d, P[:, 1])], 1)
+
+
+def stitch(line, dash, gap, phase=0.0):
+    """The running stitch along a hem: short dashes `dash` px long, `gap` px apart, on `line`. A list of
+    two-point segments. Published manga draws it on the blouse's hem band and the sleeve cuffs, very thin."""
+    P = resample(line, 1.0)
+    out = []
+    i = int(phase) % max(int(dash + gap), 1)
+    while i + dash < len(P):
+        out.append([tuple(P[i]), tuple(P[int(i + dash)])])
+        i += int(dash + gap)
+    return out
+
+
+def hem_band(hem, shift):
+    """The turned-up hem's top edge: the hem line moved `shift` (x, y) px, a little shorter at both ends where it
+    meets the side seams."""
+    P = resample(hem, 2.0) + np.asarray(shift, float)
+    k = max(1, len(P) // 30)
+    return [tuple(p) for p in P[k:-k]]
