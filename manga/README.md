@@ -28,6 +28,11 @@ to match it. When a reference is coloured art, translate it the way an inker doe
   toward the underside and the back, solid black only where the reference is black; thin strand lines along the
   flow; the light as short white slivers lying along the strands (`manga.hair`).
 - Pure paper only where the reference is white; use the full contrast range (`manga.checks` measures it).
+- Near-black is dense stipple, not solid black (Michael's references, 2026-12-04): where the reference is very
+  dark but drawn as packed dots (wet asphalt, night walls, dark hair masses), lay `tone(kind='stipple')` at 0.85
+  to 0.96 (`Frame.lay(..., kind='stipple')`); the dot screen stops at about 0.84 before it clogs. Solid black
+  stays for what the reference fills solid. A solid black cut from a soft dark area takes that area's ragged
+  edge with it (the city road's black read as a row of tombstones); a dense stipple keeps the soft ends.
 
 **Going back to the old look.** The older colour-art look (every shade of the reference becomes tone) is kept, not
 removed. Put `[look]` / `style = "cel"` in `manga/settings.local.toml` (see "Your own style settings"), or run a
@@ -351,6 +356,19 @@ six-angle sheet, the forest path, the cherry-blossom girl, the samurai duel) and
 41. **A check that fires on purpose every round is noise.** When a measured gap comes from a rule the reader
     chose (the night background's light tone instead of paper), say once how much of the gap it explains, write it
     in the example's README, and stop reporting it. Better, give the check that zone's own paper point. [samurai duel]
+42. **Measure values in ink, not in screen pixels.** A rendered page has off-white paper (0.96) and grey ink (0.07),
+    so read raw it never reaches white and its darkest tones look a step light. `manga.checks` now reads drawings as
+    print values (`checks.ink_value`); measure your own numbers the same way, or from `1 - sheet.ink`. A whole city
+    round went into "fixing" a dot screen that was within 0.03. `checks.value_grid` compares value and local
+    contrast cell by cell: the check that kept that panel's tone honest. [neon city]
+43. **Keep each reference's framing identical across its versions.** When a colour image and its manga redraw (or
+    two redraws) differ by even 2-3% in framing, every hand-read coordinate has to be read twice and masks from
+    one sit off the other (the city's sign masks from the colour image missed the redrawn glyphs). Generate the
+    versions at one size from one image, and check with an overlay before drawing. Ask for a close-up of any busy
+    small area (shop fronts, signs, far windows) at the start, not after rounds of guessing. [neon city]
+44. **Split a script when it carries two references.** One file with switches for v1 and v2 grows to 1,300 lines
+    where every change risks the other version; once the new reference wins, move the old one's code into its own
+    file (or delete it, the history keeps it) and drop switches nobody uses. [neon city]
 
 ## Examples
 

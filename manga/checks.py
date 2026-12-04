@@ -8,11 +8,12 @@ Two rules Michael set while reviewing, now measured instead of eyeballed:
 * Where two tones or patterns meet there is a drawn line or a gradual blend, never a bare cut.
   `blend_check` finds step edges between two inked areas that carry no ink line.
 
-`outline_check` finds strong reference edges that no ink line carries (a silhouette gone invisible), and
+`value_grid` compares value and local contrast cell by cell. `outline_check` finds strong reference edges that no ink line carries (a silhouette gone invisible), and
 `moire_check` looks for beating between overlapping dot tones in a 1-bit print. `report` runs the first three.
 
-All take the drawing as a grey picture (anything `PIL.Image` opens, or an array, 1 = paper) and the reference
-the same way. If the drawing is a whole page and the reference only fills part of it, pass the `Frame`
+All take the drawing as a Sheet, a rendered picture (anything `PIL.Image` opens: read through `ink_value`, so
+paper is 1 and solid ink 0 whatever colours the page renders them in) or an array of values (1 = paper), and the
+reference as a grey picture. If the drawing is a whole page and the reference only fills part of it, pass the `Frame`
 (or a `box` in page px) and the drawing is cut to the reference's area and scaled to it first.
 
     python -m manga.checks drawing.png ref.png [x0 y0 x1 y1] [--journal=page.jsonl]   # report + checks-overlay.png
@@ -40,10 +41,36 @@ def _grey(img):
     return a
 
 
+def _luma(rgb):
+    r, g, b = rgb
+    return (0.299 * r + 0.587 * g + 0.114 * b) / 255.0
+
+
+def ink_value(drawn, paper=None, ink=None):
+    """A drawing as the value the print will have: 1 = bare paper, 0 = solid ink, a tone = 1 - its coverage.
+
+    A Sheet is read from its ink buffer directly. A rendered picture (a file or PIL image of a page) is mapped
+    from the sheet's paper and ink colours (off-white 0.96 and dark grey 0.07 on screen by default) to 1 and 0:
+    read raw, a page's paper never reaches pure white and its darkest tone looks a step lighter than it is, which
+    is how a round of the city panel went into "fixing" a dot screen that was right. An array is taken as values
+    already."""
+    from .sheet import PAPER, INK
+    if hasattr(drawn, 'ink') and hasattr(drawn, 'image'):
+        return 1.0 - np.clip(np.asarray(drawn.ink, np.float32), 0, 1)
+    rendered = isinstance(drawn, (str, bytes, Image.Image)) or hasattr(drawn, '__fspath__')
+    g = _grey(drawn)
+    if not rendered:
+        return g
+    p = _luma(paper or PAPER)
+    q = _luma(ink or INK)
+    return np.clip((g - q) / (p - q), 0, 1).astype(np.float32)
+
+
 def to_reference(drawn, ref, box=None, frame=None):
     """Cut `drawn` to the reference's area and scale it to the reference's size. Returns (drawn, ref) greys at the
-    reference's size. box = (x0, y0, x1, y1) in drawn px, or a Frame (its page box is used)."""
-    d, r = _grey(drawn), _grey(ref)
+    reference's size. box = (x0, y0, x1, y1) in drawn px, or a Frame (its page box is used). The drawing is
+    read as print values (ink_value), the reference as it is."""
+    d, r = ink_value(drawn), _grey(ref)
     if frame is not None:
         box = (frame.ox, frame.oy, frame.ox + frame.RW * frame.s, frame.oy + frame.RH * frame.s)
     if box is not None:
@@ -97,7 +124,7 @@ def value_report(drawn, ref, box=None, frame=None, black=0.08, paper=0.85, sigma
     if out['black_drawn'] > out['black_ref'] * 1.25 + 0.01:
         notes.append(f"Black share {out['black_drawn']:.1%} against {out['black_ref']:.1%} in the reference: "
                      f"{len(out['too_black_boxes'])} places are black where the reference is not "
-                     f"(dark tone stepped by value instead).")
+                     f"(dark tone stepped by value instead; dense stipple at 0.85-0.96 for near-black).")
     elif out['black_drawn'] < out['black_ref'] * 0.6 - 0.005:
         notes.append(f"Black share {out['black_drawn']:.1%} against {out['black_ref']:.1%}: the darkest places "
                      f"are not reaching black, so the drawing is flatter than the reference.")
@@ -121,6 +148,40 @@ def value_report(drawn, ref, box=None, frame=None, black=0.08, paper=0.85, sigma
         notes.append(f"{len(out['too_white_boxes'])} places are bare paper where the reference is only light "
                      f"(largest at {out['too_white_boxes'][0]}); check they are real highlights.")
     out['notes'] = notes
+    return out
+
+
+def value_grid(drawn, ref, box=None, frame=None, cols=8, rows=6, sigma=2.0, local=12.0):
+    """The drawing's value against the reference's, cell by cell: the check that kept the city panel's tone honest.
+
+    Each cell gets the mean value (after a `sigma` blur, so dots read as their grey) and the local contrast (mean
+    absolute difference from a `local` px blur: how much the area varies inside, which a flat tone loses). Returns
+    a dict with 'value' and 'contrast' arrays (rows x cols) of drawing minus reference, the overall 'value_gap'
+    and 'contrast_ratio' (drawing / reference), and 'notes' naming the worst cells (row, col). The drawing is read
+    as print values (ink_value)."""
+    d, r = to_reference(drawn, ref, box, frame)
+    db, rb = _blur_to(d, sigma), _blur_to(r, sigma)
+    cd, cr = np.abs(db - nd.gaussian_filter(db, local)), np.abs(rb - nd.gaussian_filter(rb, local))
+    H, W = d.shape
+    val, con = np.zeros((rows, cols)), np.zeros((rows, cols))
+    for i in range(rows):
+        for j in range(cols):
+            sl = (slice(i * H // rows, (i + 1) * H // rows), slice(j * W // cols, (j + 1) * W // cols))
+            val[i, j] = db[sl].mean() - rb[sl].mean()
+            con[i, j] = cd[sl].mean() - cr[sl].mean()
+    out = dict(value=val.round(3), contrast=con.round(3), value_gap=float(db.mean() - rb.mean()),
+               contrast_ratio=float(cd.mean() / max(cr.mean(), 1e-6)))
+    notes = []
+    for name, a, lim, word in (('value', val, 0.06, ('lighter', 'darker')),
+                               ('contrast', con, 0.03, ('busier', 'flatter'))):
+        k = np.unravel_index(np.argmax(np.abs(a)), a.shape)
+        if abs(a[k]) > lim:
+            notes.append(f"Cell {tuple(int(v) for v in k)} is {word[0] if a[k] > 0 else word[1]} than the reference "
+                         f"by {abs(a[k]):.2f} ({name}).")
+    if out['contrast_ratio'] < 0.8:
+        notes.append(f"Local contrast is {out['contrast_ratio']:.0%} of the reference's: the tone is flatter; push "
+                     f"each place away from its surroundings before cutting it into steps.")
+    out['notes'] = notes or ['Value and local contrast match the reference cell by cell.']
     return out
 
 
@@ -174,7 +235,7 @@ def blend_check(drawn, box=None, frame=None, sigma=3.0, step=0.2, reach=4, line_
     Returns a dict: cuts (mask), length (px of bare cut), boxes (the longest places, (x0, y0, x1, y1), largest
     first), share (bare cut length as a fraction of all step-edge length), notes.
     """
-    d = _grey(drawn)
+    d = ink_value(drawn)
     if frame is not None:
         box = (frame.ox, frame.oy, frame.ox + frame.RW * frame.s, frame.oy + frame.RH * frame.s)
     if box is not None:
@@ -290,7 +351,7 @@ def moire_check(drawn, period=None, box=None, tile=96, ripple=0.1, min_tiles=1):
 
     Returns dict: period, tiles (list of (box, ripple, wavelength_px)) worst first, flagged (those over the
     limit), notes."""
-    d = _grey(drawn)
+    d = ink_value(drawn)
     if box is not None:
         x0, y0, x1, y1 = [int(v) for v in box]
         d = d[y0:y1, x0:x1]
@@ -367,7 +428,7 @@ def line_mask(journal, scale=1.0):
 
 def overlay(drawn, masks, out=None, colours=((255, 0, 0), (0, 120, 255))):
     """The drawing in grey with each mask in a colour; returns a PIL image (and saves it when `out` is given)."""
-    d = _grey(drawn)
+    d = ink_value(drawn)
     rgb = np.stack([d, d, d], -1) * 0.75 + 0.25
     for m, c in zip(masks, colours):
         m = nd.binary_dilation(np.asarray(m, bool), iterations=2)
@@ -380,11 +441,11 @@ def overlay(drawn, masks, out=None, colours=((255, 0, 0), (0, 120, 255))):
 
 
 def report(drawn, ref, box=None, frame=None, out=None, journal=None, outline=True):
-    """Run both checks, print the notes, and save an overlay (red: too black, blue: too white, orange: bare cuts)
+    """Run the value report, the value grid (kept as vr['grid']) and the cut and outline checks, print the notes, and save an overlay (red: too black, blue: too white, orange: bare cuts)
     when `out` is given. Returns (value_report, blend_check)."""
     vr = value_report(drawn, ref, box=box, frame=frame)
     bc = blend_check(drawn, box=box, frame=frame, lines=line_mask(journal) if journal else None)
-    d = _grey(drawn)
+    d = ink_value(drawn)
     if frame is not None:
         box = (frame.ox, frame.oy, frame.ox + frame.RW * frame.s, frame.oy + frame.RH * frame.s)
     if box is not None:
@@ -396,7 +457,9 @@ def report(drawn, ref, box=None, frame=None, out=None, journal=None, outline=Tru
     if outline:
         oc = outline_check(drawn, ref, box=box, frame=frame, lines=line_mask(journal) if journal else None)
         bc = dict(bc, outline=oc, notes=bc['notes'] + oc['notes'])
-    for n in vr['notes'] + bc['notes']:
+    vg = value_grid(drawn, ref, box=box, frame=frame)
+    vr['grid'] = vg
+    for n in vr['notes'] + vg['notes'] + bc['notes']:
         print('-', n)
     if out:
         im = overlay(d, [vr['too_black_page'], vr['too_white_page']])

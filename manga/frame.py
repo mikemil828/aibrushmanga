@@ -108,12 +108,14 @@ class Frame:
         g = max(soft, 0.3) * self.s * 2.5
         return np.clip((self.up(a) - 0.5) * g + 0.5, 0.0, 1.0)
 
-    def lay(self, sh, mask, level, kind='dot', angle=45.0, lpi=None):
+    def lay(self, sh, mask, level, kind='dot', angle=45.0, lpi=None, grain_mm=None):
         """Tone over a reference mask; level is a number or a reference-sized array.
-        For kind='line', angle=90 gives horizontal lines (still water), 0 vertical ones."""
+        For kind='line', angle=90 gives horizontal lines (still water), 0 vertical ones. For near-black
+        (0.85-0.96) use kind='stipple' (grain_mm = dot spacing, 0.2 a good default): the dot screen clogs there."""
         m = self.upm(mask)
         lv = np.where(mask, level, 0) if np.ndim(level) else np.where(mask, float(level), 0.0)
-        tone(sh, m, level=self.up(lv), lpi=lpi or self.lpi, kind=kind, angle=angle)
+        kw = {} if grain_mm is None else {'grain_mm': grain_mm}
+        tone(sh, m, level=self.up(lv), lpi=lpi or self.lpi, kind=kind, angle=angle, **kw)
 
     # ---- hand-placed shapes (reference px)
     def poly(self, pts, smooth=6):
