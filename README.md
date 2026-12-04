@@ -84,6 +84,13 @@ Every pull request merged into `main` gets a GitHub release (patch bump by defau
   lines up with it): leaves, canopy, rocks, far signs, a taxi from three angles, soft cloth, poles, signals, crossings, wet
   road, left hands and new hand poses, and the far side of the head. Kept in the project files under `manga/references/`;
   `manga/REFERENCES-WANTED.md` lists what arrived.
+- **Body pose library and 3D figure (#21, v0.1.15).** 52 whole-body poses from Krea references in
+  `manga/pose_library/bodies.json` (`pose.body_pose`, `detect_body`), hand-marked joints for the three poses the
+  generator would not make, and a 3D mannequin: `sketch.figure` with turning ribcage and pelvis, tapered tube limbs
+  and depth order, plus `sketch.body` with the head overlapped.
+- **Generated references (#20, v0.1.14).** 38 colour and manga reference pairs (foliage, rocks, far signs, a car,
+  cloth, city parts, hands, the far side of the head) in `manga/references/`; `REFERENCES-WANTED.md` moved them to
+  "Got it".
 - **Hand pose library.** 24 right-hand poses (relaxed views, fists, pointing, peace, OK, thumbs up, holding a pencil,
   phone, cup or sword...) read from reference photos into `manga/pose_library/hands.json`; `pose.hand_pose('thumbs_up',
   centre, size)` feeds `sketch.hand` directly. See `manga/examples/pose_library/library.png`.
@@ -112,6 +119,7 @@ Every pull request merged into `main` gets a GitHub release (patch bump by defau
 - **Lettering fonts (#14).** Ten lettering roles (`face=` in `effects.caption`: dialogue, caption, shout, sfx,
   sfx_outline, sfx_heavy, japanese, japanese_serif, note, note_light) backed by OFL fonts; Japanese text falls back
   to a kana-capable face automatically.
+- **v0.1.6, 2026-11-29, README (#11).** The README leads with the manga fork, its features and these updates.
 - **v0.1.7, 2026-11-30, canopy, rocks and checks (#12).** `nature.canopy` and `nature.rock` (faceted planes),
   `manga.checks` (black/white share against the reference, bare tone cuts), `manga/REFERENCES-WANTED.md`, the
   published-manga look as the house style (`[look] style = "cel"` brings the old look back), forest round 11.
@@ -129,7 +137,9 @@ Every pull request merged into `main` gets a GitHub release (patch bump by defau
 - **2026-11-27, drawing films (#4).** `python -m manga.animate` turns a journal into an MP4 or GIF.
 - **2026-11-27, the manga engine (#1).** Pens, tone, hatching, effects, panels, journal replay and the pool page.
 
-In progress: a neon city street panel and a `manga.city` module (ruled buildings, neon glow, stars, rain) in #10.
+
+Not merged yet: a neon city street panel with `manga.city` (ruled buildings, neon glow, stars, rain) in #10, and a
+night samurai duel panel in #18.
 
 What it can't do yet (real photos, curved hatching spacing, vertical lettering, moiré checks) is listed at the
 end of `manga/README.md`.
