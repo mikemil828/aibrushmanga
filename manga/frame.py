@@ -60,8 +60,10 @@ class Frame:
                                                                      Image.BILINEAR)
         out = np.zeros((self.H, self.W), np.float32)
         x0, y0 = int(round(self.ox)), int(round(self.oy))
-        h, w = min(im.height, self.H - y0), min(im.width, self.W - x0)
-        out[y0:y0 + h, x0:x0 + w] = np.asarray(im)[:h, :w]
+        dx0, dy0 = max(x0, 0), max(y0, 0)                    # clip to the page: a negative origin must not wrap
+        dx1, dy1 = min(x0 + im.width, self.W), min(y0 + im.height, self.H)
+        if dx1 > dx0 and dy1 > dy0:
+            out[dy0:dy1, dx0:dx1] = np.asarray(im)[dy0 - y0:dy1 - y0, dx0 - x0:dx1 - x0]
         return out
 
     def upm(self, m, soft=0.0):
