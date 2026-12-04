@@ -182,7 +182,7 @@ def test_steep_nod_outline_has_no_spikes(turn, nod):
 
 def test_body_library_poses():
     names = pose.body_poses()
-    assert len(names) == 53 and 'run_side' in names and 'stand_back' in names
+    assert len(names) == 54 and 'run_side' in names and 'stand_back' in names
     for n in names:
         b = pose.body_pose(n)
         assert {'neck', 'chest', 'pelvis', 'l_hand', 'r_foot'} <= set(b['joints'])
@@ -282,3 +282,22 @@ def test_body_lift_keeps_standing_legs_upright():
         z = pose.body_pose(n)['joint_z']
         for sd in 'lr':
             assert abs(z[f'{sd}_foot'] - z[f'{sd}_knee']) < 25
+
+
+def test_anime_body_pose_keeps_joints():
+    from manga import proportions as pr
+    b = pose.body_pose('wave_low_three_quarter', at=(786.4, 1547.2), torso=908.6)
+    f = pr.fit_body(b)
+    for k in ('neck', 'r_elbow', 'l_hand'):
+        assert np.allclose(f['joints'][k], b['joints'][k])
+    assert abs(f['H'] - f['head_r'] * f['head_units']) < 1e-6
+
+
+def test_sailor_collar_turns():
+    from manga import garment
+    for t in (-0.45, 0.0, 0.45):
+        c = garment.sailor_collar((0, 0), (200, 0), (100, -40), 80.0, turn=t)
+        assert len(c['collar']) == 3 and len(c['tails']) == 2 and len(c['stripes']) == 4
+    a = garment.sailor_collar((0, 0), (200, 0), (100, -40), 80.0, turn=0.3)
+    b = garment.sailor_collar((0, 0), (200, 0), (100, -40), 80.0, turn=-0.3)
+    assert np.isclose(a['v'][0] - 100, -(b['v'][0] - 100))         # mirrored about the neck
