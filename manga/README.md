@@ -183,7 +183,7 @@ strength, lines can come off the edge of their tone, and outlines traced in many
 ## Workflow that has worked
 
 Gathered from every example so far (pool page, rice field, both expression panels, the pencil bust and its
-six-angle sheet, the forest path, the cherry-blossom girl) and grouped by stage. The example a point came from is in brackets.
+six-angle sheet, the forest path, the cherry-blossom girl, the samurai duel) and grouped by stage. The example a point came from is in brackets.
 
 **Before drawing**
 
@@ -323,6 +323,32 @@ six-angle sheet, the forest path, the cherry-blossom girl) and grouped by stage.
 34. **Run the regression gallery after changing a helper.** `python -m manga.gallery check` redraws seven fixed
     fragments (brow, closed eye, ear, ink-vs-tone edge, moss, windows, hatching) and says which moved; look at
     `gallery-diff/` and `accept` only what you meant to change.
+35. **Audit the reference before the first stroke.** Count fingers, look at every face and hand at 6x, and check
+    that a colour original is the same size as the screened reference (`ref.size`). The samurai duel's colour
+    original was 2-3% smaller and needed an affine fit, and its hilt hand had a fifth finger that was only noticed
+    in round 9. An error in the reference is fixed in the reference (inpaint that spot in ComfyUI and redraw from
+    it), not by drawing over it in the engine: two hand-drawn fists over the traced arm were reverted. [samurai duel]
+36. **Generate references for the hard parts in round 1.** List the parts a reference will not carry (far detail,
+    dark masses, fine repeating structure), make a close-up of each in ComfyUI (Krea 2 + the manga pass) before the
+    first draft, and keep them in project files. The pagoda, crown, spark and lantern close-ups gave the biggest
+    gain of any round, but they came in round 4. [samurai duel]
+37. **Name the thing before fixing it.** Look at the spot at 10x or more with `tools.gridcrop` and say what it is
+    before planning a fix. The "far eye blob" was the nose turned away, and the "short lantern eave" was a stray
+    line drawn across the roof: each cost a round of fixing the wrong thing. [samurai duel]
+38. **End each round with a read at viewing size.** Crop reviews miss what a reader sees first. Look at the whole
+    panel at print size and ask, for every small mark, what it reads as: a closed nose outline with two dots read
+    as a second eye, a rim that followed only the dark sky looked broken, and the panel-wide tone easing made the
+    pines look blurred. Each was caught by the reader, not by the review. [samurai duel]
+39. **Keep a hand-drawn patch inside the part it fixes.** A paper fill or a redrawn shape over traced work is
+    clipped to that part's outline (the face, the hand), and its strokes match the traced line weight round it.
+    The nose patch ran past the face edge into the hair, and the redrawn fist's flat fill and even lines looked
+    pasted on. For anatomy, trace a clean generated reference rather than writing coordinates by hand. [samurai duel]
+40. **Smooth tone only where it beats.** Easing the tone level against moire (a gaussian over the whole level map)
+    also blurs fine texture. Leave fine textures out of it (foliage, needles, tile rows) and draw their structure
+    as strokes instead. [samurai duel]
+41. **A check that fires on purpose every round is noise.** When a measured gap comes from a rule the reader
+    chose (the night background's light tone instead of paper), say once how much of the gap it explains, write it
+    in the example's README, and stop reporting it. Better, give the check that zone's own paper point. [samurai duel]
 
 ## Examples
 
