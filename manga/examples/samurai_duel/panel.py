@@ -29,7 +29,7 @@ os.chdir(HERE)
 sys.path.insert(0, os.path.join(HERE, '..', '..', '..'))
 sys.path.insert(0, HERE)
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageDraw
 from scipy import ndimage as nd
 from manga import Sheet, Frame, tone, trace, effects, blossom, geom, nature, prep as mprep
 from geo import *
@@ -96,6 +96,31 @@ PAGODA_BLACK = float(os.environ.get('PAGODA_BLACK', 0.08))
 PAGODA_CAP = float(os.environ.get('PAGODA_CAP', 0.8))
 BL = np.where(PAGODA, nd.gaussian_filter(Lp, 1.5) < PAGODA_BLACK, BL)
 FLECKS = os.environ.get('FLECKS', '1') == '1'
+# round 9 (Michael: the reference's fist on the white samurai's hilt had five finger rolls plus the thumb, an error
+# in the reference): redrawn by hand with four fingers in the same space (read at 6x)
+FIST_FILL = [(550, 641), (572, 646), (573, 702), (560, 706), (543, 705), (539, 690), (541, 672), (545, 655)]
+FIST_LINES = [([(549, 640), (544.5, 647), (547, 655.5)], 0.5), ([(547, 655.5), (541.5, 663.5), (545, 672)], 0.5),
+              ([(545, 672), (540, 680.5), (543, 689)], 0.5), ([(543, 689), (538.5, 697), (544, 705.5)], 0.5),
+              ([(549, 640), (562, 641.5), (573, 646)], 0.5), ([(544, 705.5), (558, 707.5), (572, 703)], 0.55),
+              ([(573, 646), (574, 675), (572.5, 703)], 0.45),
+              ([(547.5, 656), (558, 659), (567, 660.5)], 0.35), ([(545.5, 672.5), (556, 676), (566, 677)], 0.35),
+              ([(543.5, 689.5), (554, 693), (565, 694)], 0.35)]
+_fi = Image.new('L', (PW, PH), 0)
+ImageDraw.Draw(_fi).polygon([(x * S, y * S) for x, y in FIST_FILL], fill=1)
+FISTZ = np.asarray(_fi, bool)
+BL &= ~FISTZ
+# round 9 (Michael: the pine at left was blurry): its pads are drawn crisp: the tone not eased, the branches black
+# from the unblurred value, and each pad's edge a row of small needle tufts
+PINE_BLACK = float(os.environ.get('PINE_BLACK', 0.12)); PINE_PAD = float(os.environ.get('PINE_PAD', 0.15))
+NEEDLE_D = float(os.environ.get('NEEDLE_D', 2.2)); PINE_TONE = float(os.environ.get('PINE_TONE', 0.35))
+PINE = np.zeros((PH, PW), bool)
+PINE[int(740 * S):int(1100 * S), 0:int(175 * S)] = True
+PINE &= ~nd.binary_dilation(ROBE | FACE | HAIR | SKIN, iterations=int(3 * S)) & ~PAGODA
+_pv = nd.gaussian_filter(Lp, 1.0)
+BL = np.where(PINE, big(_pv < PINE_BLACK, 40), BL)
+_pads = PINE & (pv(nd.gaussian_filter(V, 3.0)) > PINE_PAD)
+_pads = nd.binary_opening(_pads, iterations=2)
+PINE_PADS = big(_pads, 400)
 _fl = PAGODA & (nd.gaussian_filter(Lp, 0.8) > 0.55) & (nd.gaussian_filter(Lp, 5 * S) < 0.35)
 _fl = big(_fl, 6) & ~big(_fl, 160)
 FLECKZ = _fl
@@ -159,10 +184,12 @@ DISCS = {n: r4.roof_discs(n) for n in r4.ROOFS}
 TILE_TONE = float(os.environ.get('TILE_TONE', 0.3))
 EYE_LOWER = [(504.5, 466), (508, 473), (514, 476.5), (521, 476.5)]
 EYE_PUPIL = (518.5, 470.5, 2.6)
-NOSE_FILL = [(539.5, 486.5), (553, 486), (548, 496), (541.5, 497.5)]
-NOSE_LINES = [([(539, 486.5), (546, 485.2), (552, 485.5)], 0.7),          # the bridge's underside
-              ([(539, 486.8), (538.6, 491.5), (541, 496.5), (545.5, 498.5)], 0.55)]   # the tip
-NOSTRILS = [(542.8, 491.3, 1.6), (547.0, 489.6, 1.1)]
+NOSE_FILL = [(538, 484.5), (559, 484.5), (556, 491), (549, 499), (540.5, 499)]
+# round 9 (Michael: the closed outline with two dots read as a second eye): an open nose, as an inker draws one
+# turned away: the tip's underside and one small nostril, no closed outline
+NOSE_LINES = [([(538.8, 489), (539.5, 493.5), (542, 496.8), (546, 498.2), (549.5, 497)], 0.45),
+              ([(536, 483), (539.5, 486.5)], 0.35)]      # the bridge's shadow edge from the brow
+NOSTRILS = [(544.5, 492.0, 1.0)]
 RAFTERS = {'right': dict(off=5.0, step=5.5, size=(1.6, 2.6))}     # the left eaves have their tile ends already
 LANTERN_EDGES = [
     ([(1098, 748), (1103, 722), (1118, 703), (1135, 700), (1150, 712), (1157, 735)], 0.45),   # the finial ball
@@ -266,6 +293,9 @@ def _line_mask(Q):
     return np.asarray(im, bool)
 
 
+LINES &= ~FISTZ; FLINES &= ~FISTZ
+
+
 def draw(sh):
     with sh.clip(PANEL):
         # 1. tone by value
@@ -281,7 +311,8 @@ def draw(sh):
         rl = np.maximum(rl, mprep.fold_tone(CM, ROBE, depth=ROBE_FOLD_DEPTH, peak=ROBE_PEAK))
         lv = np.where(ROBE & ~BL, np.where(rl > 0.04, rl, 0), lv)
         # round 3: the level eased a little, so steep value steps don't beat in the print (moire check)
-        lv = np.where(BL, lv, nd.gaussian_filter(lv, 1.2 * S))
+        lv = np.where(BL | PINE, lv, nd.gaussian_filter(lv, 1.2 * S))   # round 9: the pine stays crisp
+        lv = np.where(PINE_PADS & ~BL, np.minimum(lv, PINE_TONE), lv)   # the needles carry the dark
         lv = np.where(BANDS, TILE_TONE, lv)                       # round 4: the tile bands, ruled later
         lv = np.where(CROWN_BASE & ~BL & ~STONEZ, np.maximum(lv, CROWN_TONE), lv)
         # round 7: the lantern's stone a full shade darker than the value says (it read pale beside the reference)
@@ -292,7 +323,7 @@ def draw(sh):
         # not solid: cap the tone there so the dots stay open, and the flecks show
         lv = np.where(PAGODA & ~BL & ~BANDS, np.minimum(lv, PAGODA_CAP), lv)
         lv = lv * (1 - GLOW) * SPARK_EASE
-        lv = np.where(WINZ, 0, lv)
+        lv = np.where(WINZ | FISTZ, 0, lv)
         tone(sh, full((lv > 0.02) & ~BL), level=full(lv.astype(np.float32)), lpi=LPI)
         mx, my, mr = zones.MOON                      # the moon's disc paper (the blade in front is inked later)
         sh.fill(full(((XX - mx * S) ** 2 + (YY - my * S) ** 2) <= (mr * S) ** 2), mode='white')
@@ -341,6 +372,10 @@ def draw(sh):
                             continue
                         sh.stroke(FR.pts(pts[run]), pen='g_pen', pressure=0.55 if side > 0 else 0.3,
                                   taper=(1.0, 2.5))
+        with sh.part('figures'):
+            sh.fill(full(FISTZ), mode='white')
+            for Q, pr_ in FIST_LINES:
+                sh.stroke(FR.pts(geom.catmull(np.array(Q, float), 8)), pen='g_pen', pressure=pr_, taper=(1.0, 1.5))
         # 4a0. round 5: the shouting samurai's near eye, drawn by hand (read at 12x): the traced lower lid broke up
         # and the pupil was lost
         with sh.part('figures'):
@@ -366,6 +401,24 @@ def draw(sh):
                 sh.fill(full(nd.binary_dilation(_line_mask(Q), iterations=int(1.5 * S))), mode='white')
                 for sg in (-1, 1):
                     sh.stroke(FR.pts(Q + sg * Nn * wv[:, None]), pen='maru', pressure=0.45, taper=(2.0, 3.0))
+        # round 9: the pine pads' edges as needle tufts
+        with sh.part('background'):
+            nature.scallops(sh, PINE_PADS, to_page=lambda x, y: (x + M, y + M), step=(2.5, 5.0), bulge=0.6, pen='maru',
+                            pressure=0.4, min_len=20.0, skip=0.1, seed=41000)
+            # needles: short strokes over each pad, denser where the pad is darker (its underside), fanned a little
+            # round the pad's long direction, over a light tone instead of a blurred grey
+            rng = np.random.default_rng(4100)
+            C = r4.flower_centres(PINE_PADS, NEEDLE_D * S, seed=4101)
+            vpad = pv(nd.gaussian_filter(V, 2.5))
+            for x, y in C:
+                v = vpad[int(y), int(x)]
+                if rng.random() > np.clip((0.95 - v) / 0.6, 0, 1):
+                    continue
+                a = rng.normal(0.25, 0.45)
+                L = rng.uniform(2.5, 4.5) * S
+                d_ = np.array([np.cos(a), np.sin(a)]) * L / 2
+                sh.stroke([(x - d_[0] + M, y - d_[1] + M), (x + d_[0] + M, y + d_[1] + M)], pen='maru',
+                          pressure=rng.uniform(0.25, 0.4), taper=(0.5, 0.5))
         # 4a''. round 4: pagoda tile rows and tile ends; the lantern windows' double frames and lattice
         with sh.part('background'):
             for n, rows in TILES.items():
@@ -403,8 +456,9 @@ def draw(sh):
         mx, my, mr = zones.MOON
         th = np.linspace(0, 2 * np.pi, 120)
         rim = FR.pts(np.column_stack([mx + mr * np.cos(th), my + mr * np.sin(th)]))
-        sky = nd.binary_dilation(pv(nd.gaussian_filter(V, 2.0)) < 0.90, iterations=int(5 * S))
-        effects.ink_visible(sh, rim, full(sky), pen='maru', pressure=0.5)
+        # round 9 (Michael: the line did not go round the moon): the rim goes all the way round, broken only where
+        # a blade crosses in front of the disc (it used to follow the dark sky only, so the lit clouds cut it)
+        effects.ink_visible(sh, rim, full(~BLADEZ), pen='maru', pressure=0.5)
         # 5. the spark: a paper burst with thin radial lines
         if SPARK_LINES:                         # round 4: a few thin lines only, outside the spikes
             cx, cy = FR.P(*zones.SPARK)

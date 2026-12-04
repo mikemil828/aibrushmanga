@@ -55,7 +55,7 @@ HAIR_R = [(630, 560), (650, 520), (700, 480), (770, 470), (830, 500), (850, 560)
 TREE = [(930, 600), (990, 420), (1184, 380), (1184, 700), (1110, 700), (1060, 720), (1000, 760), (1040, 850),
         (1040, 1150), (960, 1150), (930, 900)]
 SPARK = (655.0, 372.0)          # where the blades cross: the flash's centre
-MOON = (700.0, 213.0, 47.0)     # centre and radius
+MOON = (716.0, 222.0, 61.0)     # centre and radius (round 9: refitted to the disc's edge at 4x; it was too small)
 
 if __name__ == '__main__':
     Lr = np.asarray(Image.open('ref.png').convert('L'), np.float32) / 255

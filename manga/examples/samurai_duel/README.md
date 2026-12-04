@@ -81,3 +81,14 @@ Round 8:
   dark is mottled the way the reference's is, not one flat black.
 - The lantern roof's sweep was read again at 5x. It runs out to x 990, and the round 7 line that cut across the
   roof is gone.
+
+Round 9 (Michael's notes on the panel):
+- The nose: the closed outline with two nostrils read as a second eye. It is now open: the tip's underside, one
+  nostril, and a short shadow edge from the brow.
+- The moon: the disc was refitted at 4x (it was too small) and its rim goes all the way round, broken only where
+  a blade is in front of it.
+- The pine at left: drawn crisp. The tone is no longer eased there and is capped at a light value, the branches
+  are black from the unblurred value, and the needles are short strokes, denser on the dark undersides, with tufted
+  pad edges.
+- The white samurai's fist: the reference had five finger rolls plus the thumb (its error, Michael said), so it is
+  redrawn by hand with four fingers in the same space.
