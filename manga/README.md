@@ -362,7 +362,7 @@ back) are skipped by default: `-m slow` runs only those, `-m "slow or not slow"`
 everything, slow ones included, on every push that touches `manga/`.
 
 With `pip install pytest-xdist` the tests can run in parallel: `python3 -m pytest manga/tests -q -n auto` takes
-about 5 s on four cores (about 11 s on one). The tests share no state, so any worker count works.
+about 5 s on four cores (about 9 s on one). The tests share no state, so any worker count works.
 
 ## What it can't do yet
 

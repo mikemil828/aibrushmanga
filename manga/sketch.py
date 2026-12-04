@@ -138,8 +138,9 @@ def head(sh, c, r, turn=0.0, tilt=0.0, nod=0.0, pressure=0.35, draw=True, seed=N
     'eye_ball_l/r' ((centre, radius) on the page), and 'project' / 'facing': the head's own projection of
     head-unit 3D points, and a test of whether normals face the viewer, for building hair and features on it.
 
-    _points_only -- internal (pose's angle grid): skip the side planes and ears and stop once the eyes, brows,
-             nose, mouth and chin are placed, returning only those (exactly as a full call places them).
+    _points_only -- internal (pose's angle grid): skip the side planes, ears and eye outlines and stop once the
+             eye centres, brows, nose, mouth and chin are placed, returning only those (exactly as a full call
+             places them).
     """
     c = np.asarray(c, float)
     yaw = np.arcsin(np.clip(turn, -1.0, 1.0))
@@ -178,8 +179,13 @@ def head(sh, c, r, turn=0.0, tilt=0.0, nod=0.0, pressure=0.35, draw=True, seed=N
         return p, facing(n / np.linalg.norm(n)) > 0.05
 
     def across(y, half, n=17):
-        pts = [P(x, y) for x in np.linspace(-half, half, n)]
-        return [tuple(p) for p, vis in pts if vis]
+        # P() for every x at once (the normals still normalised one by one, as P does)
+        xs = np.linspace(-half, half, n)
+        p, _ = proj(np.stack([xs, np.full(n, float(y)), _face_z(xs, y)], 1))
+        nrm = np.stack([2 * FACE_CURVE * xs, np.zeros(n), np.ones(n)], 1)
+        nrm /= np.array([np.linalg.norm(v) for v in nrm])[:, None]
+        vis = facing(nrm) > 0.05
+        return [tuple(q) for q, v in zip(p, vis) if v]
 
     out = {'cranium': (tuple(c), r), 'far': 1 if turn > 0 else -1}
     # centre line: a meridian over the ball, then down the profile to the chin
@@ -240,8 +246,6 @@ def head(sh, c, r, turn=0.0, tilt=0.0, nod=0.0, pressure=0.35, draw=True, seed=N
         cy_ = np.linspace(-0.8 * ey, 0.55 * ey, 7)
         bulge = 1 + 0.12 * np.cos(np.pi * (cy_ - cy_.mean()) / (cy_[-1] - cy_[0]))
         cornea = np.stack([np.full(7, ball[0]), ball[1] + cy_, ball[2] + re * bulge], 1)
-        pts2 = proj(np.r_[up, lo[::-1], cornea])[0]
-        hull = _hull(pts2)
         # the centre is the middle of the opening mirrored top to bottom, so it stays on the eye line
         box = proj(np.r_[up, up * [1, -1, 1] + [0, 2 * ball[1], 0]])[0]
         lo2, hi2 = box.min(0), box.max(0)
@@ -253,6 +257,10 @@ def head(sh, c, r, turn=0.0, tilt=0.0, nod=0.0, pressure=0.35, draw=True, seed=N
         out['eye_' + e] = (float(ctr[0]), float(ctr[1]))
         out['eye_vis_' + e] = bool(vis)
         out['eye_size_' + e] = (ex * r * max(shrink, 0.15), ey * r * max(abs(cp), 0.5))
+        if _points_only:
+            out['brow_' + e] = tuple(P(x, HEAD['brow'])[0])
+            continue
+        hull = _hull(proj(np.r_[up, lo[::-1], cornea])[0])
         # the lids themselves, inner corner to outer, only where the ball under them faces us (in profile
         # the half toward the nose turns edge-on and drops out, leaving the wedge's two sides)
         nrm = np.stack([np.sin(a) * sx, np.zeros_like(a), np.cos(a)], 1)
