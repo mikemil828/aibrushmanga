@@ -77,9 +77,34 @@ def steps(Lb):
 back, far, signs, tubes, lit, road, fg = (Z[k] for k in ('back', 'far', 'signs', 'tubes', 'lit', 'road', 'fg'))
 sign_lab, n_signs = nd.label(signs)
 build = ~back & ~road & ~fg            # building faces, shop fronts, poles: everything between sky and street
+if os.environ.get('LSRC') == 'manga' and int(os.environ.get('TONEFILL', 1)):
+    # round 19: the window frames and mullions are thin dark lines; blurred into the tone they came out as thick
+    # dark bands. On the upper walls the tone is read with those lines filled in from their surroundings (the
+    # wall's own stipple is too fine to count as a line), and the ink carries them thin.
+    _dk = nd.gaussian_filter(_m, 0.7) < 0.4
+    _ln = np.zeros_like(_dk)
+    for _a in np.linspace(0, np.pi, 12, endpoint=False):
+        _kk = np.zeros((15, 15), bool)
+        for _t in np.linspace(-7, 7, 60):
+            _kk[int(round(7 + _t * np.sin(_a))), int(round(7 + _t * np.cos(_a)))] = True
+        _ln |= nd.binary_opening(_dk, structure=_kk)
+    _ln = nd.binary_dilation(_ln & ~(nd.gaussian_filter(_dk.astype(np.float32), 3) > 0.8), iterations=1)
+    _w = (~_ln).astype(np.float32)
+    _fill = nd.gaussian_filter(_m * _w, 2.0) / np.maximum(nd.gaussian_filter(_w, 2.0), 0.05)
+    # only the two big mid-height buildings: the far blocks' small windows turned into fence posts
+    _up = nd.gaussian_filter(((build | fg) & ~signs & (YY < 560) & ((XX < 560) | (XX > 1150))).astype(np.float32), 3)
+    L = _up * np.where(nd.gaussian_filter(_w, 2.0) > 0.05, _fill, L) + (1 - _up) * L
 shops = nd.binary_closing(lit, iterations=6) & build & (YY > 520) & ~signs & (np.abs(XX - VP[0]) > 120)
 
 
+REFLV = float(os.environ.get('REFLV', 0.55))
+GLYPHS = os.environ.get('GLYPHS', '1') == '1'
+GLYPHP = float(os.environ.get('GLYPHP', 0.5))
+GLYPHT = float(os.environ.get('GLYPHT', 0.95))
+GLYPHD = float(os.environ.get('GLYPHD', 0.17))
+GLYPHF = float(os.environ.get('GLYPHF', 0.28))
+FRAMES = os.environ.get('LSRC') == 'manga' and os.environ.get('FRAMES', '1') == '1'
+FRAMEP = tuple(float(v) for v in os.environ.get('FRAMEP', '0.35,0.6').split(','))
 NOHAND = os.environ.get('LSRC') == 'manga'    # v2: the near buildings are read from the reference, not hand shapes
 
 
@@ -248,8 +273,9 @@ def level_map():
         rd = road & (YY >= 640) & ~stripes
         Lrd = nd.gaussian_filter(MAXC, (3.0, 1.0))
         qd = np.where(Lrd < 0.14, 0.84, np.round(np.clip(1.0 - Lrd, 0, 1) / 0.08) * 0.08 * 0.95)
-        # round 15: the screen lays about 0.1 less ink than asked at the dark end (measured 0.57 for 0.68), and the
-        # centre lane read grey: ask for more there, up to the tone ceiling
+        # round 15: the centre lane read grey: ask for more there, up to the tone ceiling. (Round 19 measured why:
+        # the screen lays within 0.03 of what is asked; the screen preview's paper 0.96 and ink 0.07 and the 0.84
+        # ceiling make the dark end look lighter than the reference's near-black stipple.)
         qd = np.where(qd > 0.4, np.minimum(qd * 1.18, 0.84), qd)
         lv[rd] = qd[rd]
         near = near | rd
@@ -260,7 +286,19 @@ def level_map():
         blk = (blk & ~near) | bn
         # round 14: the wet asphalt the reference draws solid (dense black stipple, value < 0.17) is black here too
         # smeared downward first, so its edges are the reflections' vertical streaks, not ragged holes
-        blk = blk | (rd & smooth(nd.gaussian_filter(L, (12, 1.5)) < 0.17, 1.5) & ~cw)
+        # round 19: smeared longer (30 px): at 12 px the black's top edge came out as a row of rounded tombstones
+        _rt, _rs = (float(v) for v in os.environ.get('ROADBK', '0.32,20').split(','))
+        global ROADDK, ROADLV
+        _sm = nd.gaussian_filter(L, (_rs, 1.5))
+        _dk = rd & smooth(_sm < _rt, 1.5) & ~cw
+        if os.environ.get('ROADKIND', 'stipple') == 'black':
+            blk = blk | _dk
+        else:
+            # round 19: the reference draws this asphalt as dense black stipple, not solid black; solid, its top
+            # edge (the dark between the tapering reflections) read as a row of tombstones. A dense stipple,
+            # darkest where the reference is, keeps the streaks' soft ends.
+            ROADDK = _dk
+            ROADLV = np.clip(1.0 - _sm * 0.9, 0.5, 0.96)
     # pure paper only where the reference is white (Michael, round 3): everything lighter than its surroundings
     # but still coloured (the orange glow, lit rooms, a cream taxi roof) keeps at least a light tone, so the few
     # white places (tubes, the brightest windows, the heart of the glow) stand out as the brightest things
@@ -333,6 +371,36 @@ def lattice(sh):
     return n
 
 
+# round 19: the redrawn reference's roof frame, read from ref-manga.png: light bars on the dark behind them
+TRUSS_BARS = [
+    ((355, -4), (355, 110)), ((434, -4), (434, 112)), ((503, -4), (503, 114)), ((475, 26), (475, 66)),   # posts
+    ((355, 33), (434, 31)), ((434, 30), (503, 22)),                                    # top rail
+    ((300, 73), (503, 66)), ((305, 86), (503, 79)), ((358, 94), (503, 87)),            # lower rails
+]
+TRUSS_BRACES = [
+    ((360, 3), (391, 32)), ((399, 3), (391, 32)),                       # the small X over the top rail
+    ((357, 72), (434, 33)), ((434, 33), (503, 66)), ((434, 72), (475, 28)), ((475, 26), (503, 64)),
+    ((475, 64), (503, 28)), ((360, 36), (432, 70)),
+    ((360, 92), (434, 80)), ((440, 80), (503, 92)), ((300, 76), (345, 86)),
+]
+TRUSS_BOX = (292, 0, 510, 104)
+
+
+def lattice2(sh):
+    """The roof frame drawn as light bars over the dark (round 19; v1's hand lattice no longer fit, and the
+    traced lines there were black blobs)."""
+    bx0, by0, bx1, by1 = TRUSS_BOX
+    box = (XX >= bx0) & (XX < bx1) & (YY >= by0) & (YY < by1)
+    # the dark behind the bars is black in the reference (bars and all, blurred it is under 0.35)
+    sh.fill(upm(box & (nd.gaussian_filter(RAWL, 3) < 0.33) & (XX > 352) & build))
+    n = 0
+    for p0, p1 in TRUSS_BARS:
+        sh.stroke([P(*p0), P(*p1)], pen=bar(3.2), mode='white', taper=(0, 0), smooth=False, seed=38500 + n); n += 1
+    for p0, p1 in TRUSS_BRACES:
+        sh.stroke([P(*p0), P(*p1)], pen=bar(2.2), mode='white', taper=(0, 0), smooth=False, seed=38500 + n); n += 1
+    return n
+
+
 STOCK = ((0.25, 0.0), (0.4, 0.12), (0.52, 0.26), (0.64, 0.42), (0.72, 0.58), (0.8, 0.72), (2.0, 0.84))
 if os.environ.get('LSRC') == 'manga':
     # the redrawn reference's dot screen is its own coverage (1 - value): cut stock tones close to it
@@ -364,6 +432,8 @@ def barrier():
 
 # ------------------------------------------------------------------ layers
 BLK = None
+ROADDK = np.zeros((RH, RW), bool)
+ROADLV = None
 
 
 def base(sh):
@@ -377,7 +447,10 @@ def base(sh):
         # round 16: the reference's walls are hand stipple, not a regular screen: the building faces get a
         # random-dot ('noise') tone, the rest (sky, road, signs) keeps the dot screen
         walls = (build | fg) & ~signs & ~back & ~road
-        lay(sh, ~walls, lv)
+        lay(sh, ~walls & ~ROADDK, lv)
+        if ROADDK.any():
+            tone(sh, upm(ROADDK), level=up(np.where(ROADDK, ROADLV, 0)), lpi=LPI, kind='stipple',
+                 grain_mm=float(os.environ.get('GRAIN', 0.2)))
         lw = np.where(walls, lv, 0)
         tone(sh, upm(walls), level=up(lw), lpi=LPI, kind=wk, grain_mm=float(os.environ.get('GRAIN', 0.2)))
     sh.fill(upm(blk))
@@ -404,7 +477,7 @@ def sky(sh):
 
 
 def neon(sh, variant=None):
-    variant = variant or SIGN_VARIANT
+    variant0 = variant or SIGN_VARIANT
     n = 0
     tb = nd.binary_dilation(tubes, iterations=1) & signs
     for i, sl in enumerate(nd.find_objects(sign_lab), 1):
@@ -413,6 +486,31 @@ def neon(sh, variant=None):
             continue
         hue_r, hue_g, hue_b = (ref[m].mean(0))
         t = tb & m
+        variant = variant0
+        if NOHAND and GLYPHS:
+            # round 19: the glyphs as the redrawn reference draws them (white strokes, darker face), not v1's
+            # colour tubes, which sit a little off and left the glyphs as faint outlines on a pale face
+            inner = nd.binary_erosion(m, iterations=4)
+            gw = nd.gaussian_filter(RAWL, 1.5)
+            gd = nd.gaussian_filter(RAWL, 0.8)
+            # the glyphs' white strokes; v1's colour tubes added where they fit (they hold a stroke together
+            # where the redrawn outline is faint)
+            t = (inner & (gw > GLYPHT)) | (t & inner)
+            fmed = float(np.median(gw[inner])) if inner.any() else 0.8
+            # their outlines, as the reference draws them: grey on a pale face, so darker than the face, not black
+            ink = inner & (gd < min(0.74, fmed - GLYPHD))
+            ink &= ~(nd.gaussian_filter(ink.astype(np.float32), 2.0) > 0.6)    # lines only, not dark edges
+            lab_, nl_ = nd.label(ink)
+            if nl_:
+                sz = nd.sum(ink, lab_, range(1, nl_ + 1))
+                ink = np.isin(lab_, 1 + np.nonzero(sz >= 10)[0])
+            face = m & ~t & ~ink
+            facev = float(np.median(gw[face])) if face.any() else 0.5
+            lay(sh, m & ~t, float(np.clip(1 - facev, GLYPHF, 0.6)))   # a floor so the glyphs read
+            sh.fill(upm(t), mode='white')
+            sh.fill(upm(ink))
+            n += 1
+            variant = 'none'
         if variant == 'glow':
             face = 0.34 if hue_g < 0.6 else 0.22          # pink/orange faces darker than cyan/green
             lay(sh, m & ~t, face)
@@ -626,6 +724,7 @@ def taxi2(sh):
 
 def umbrellas(sh):
     n = 0
+    axes = []        # round 19: (x0, x1, top, axis) of each walker, so its umbrella is mirrored too
     dark = nd.gaussian_filter(L, 0.8) < 0.2
     if NOHAND:      # round 14: the redrawn figures are solid ink in the raw reference; its blur thinned them
         dark = nd.gaussian_filter(RAWL, 1.0) < 0.38
@@ -656,16 +755,22 @@ def umbrellas(sh):
                 sh.stroke(FR.pts([(cx + dx * w_, yb - 2), (cx + dx * w_ * 1.2, yb + leg)]), pen=bar(max(1.6, 0.13 * w_)),
                           taper=(0, 0), smooth=False, seed=32400 + 10 * k + j)
             ax = yb + leg
+            axes.append((xs_.min(), xs_.max(), ys_.min(), ax))
             mir = np.zeros_like(m)
             src = m[ys_.min():yb + 1]
             h2 = int(round(src.shape[0] * 0.6))
             if h2 > 2:
                 sq = np.asarray(Image.fromarray(src[::-1].astype(np.uint8) * 255).resize((src.shape[1], h2)), bool)
-                y0m = int(ax) + 1
+                y0m = int(ax) + 3
                 y1m = min(y0m + h2, RH)
                 mir[y0m:y1m] = sq[:y1m - y0m]
                 mir = mir & ~cw | (mir & cw & stripes)          # on the crossing it shows only on the paint
-                tone(sh, upm(mir), level=0.62, lpi=LPI)
+                # round 19: darker (the reference's are near-black streaks on the paint), broken into
+                # vertical streaks the way wet asphalt breaks a reflection
+                rng_ = np.random.default_rng(900 + k)
+                cols = np.repeat(rng_.random(RW // 2 + 1) > 0.25, 2)[:RW]
+                mir &= cols[None, :]
+                tone(sh, upm(mir), level=REFLV, lpi=LPI)
 
     for k, (xl, yr, xr, yt) in enumerate(st.UMBRELLAS):
         # drawn a little larger than the reference's (they read as dots otherwise), grown about the shaft top
@@ -696,6 +801,19 @@ def umbrellas(sh):
                     pressure=0.22, taper=(0.3, 0.1), seed=32200 + 10 * k + i)
         sh.stroke(FR.pts([(xc, yt - 2), (xc, yt)]), pen='maru', pressure=0.6, seed=32300 + k)
         n += 1
+        if NOHAND:
+            # round 19: the umbrella's copy in the wet road, below its walker's: a pale dome, upside down
+            for wx0, wx1, wtop, ax in axes:
+                if wx0 - 4 <= xc <= wx1 + 4 and yr <= wtop + 6:
+                    mirp = lambda q: (q[0], ax + 0.6 * (ax - q[1]) + 0.6 * (ax - wtop) * 0.0)
+                    off = 0.6 * (ax - wtop) * 0.85
+                    md = [(x, ax + off + 0.6 * (yr - y)) for x, y in dome]
+                    sh.fill(FR.poly(md, smooth=0), mode='white')
+                    tone(sh, FR.poly(md, smooth=0), level=0.22, lpi=LPI)
+                    FR.line(sh, [(x, ax + off + 0.6 * (yr - y)) for x, y in top], pen='maru', pressure=0.25,
+                            taper=(0.2, 0.2), seed=32500 + k)
+                    n += 1
+                    break
     return n
 
 
@@ -1083,7 +1201,7 @@ WIDE = float(os.environ.get('WIDE', 0.7))   # round 10: was 0.55, also took shop
 def line_mask():
     """The reference's drawn lines apart from its dot screen: dark pixels that survive an opening with a 15 px line
     in some direction (dots are 2 px, lines are long), minus the dense dark places, which are black areas."""
-    thr = np.where((YY > 560) & (XX > 330) & (XX < 1525), 0.45, 0.36)    # street level: paler, thinner lines
+    thr = np.where((YY > 560) & (XX > 330) & (XX < 1525), 0.45, float(os.environ.get('LTHR', 0.36)))  # street level: paler lines
     dark = nd.gaussian_filter(RAWL, 0.7) < thr       # round 8: a light blur joins lines the dot screen breaks
     # round 9: lines are thin dark; the rims of wide dark patches (reflections, rain blobs) were outlined as drips
     dark_thin = dark & ~((nd.gaussian_filter(dark.astype(np.float32), 2.5) > WIDE) & (YY > 560))   # street level only
@@ -1108,12 +1226,60 @@ def line_mask():
             k[int(round(16 + t * np.sin(a))), int(round(16 + t * np.cos(a)))] = True
         longl |= nd.binary_opening(thin_dark, structure=k)
     # there only lines straight over 33 px stay (edges, rails, frames); the curved drips go
-    return (out & ~dense & ~nearb) | (longl & ~(nd.gaussian_filter(dark.astype(np.float32), 3) > 0.9))
+    res = (out & ~dense & ~nearb) | (longl & ~(nd.gaussian_filter(dark.astype(np.float32), 3) > 0.9))
+    if NOHAND:
+        bx0, by0, bx1, by1 = TRUSS_BOX
+        res &= ~((XX >= bx0) & (XX < bx1) & (YY >= by0) & (YY < by1))      # round 19: the frame is drawn
+    return res
+
+
+_FSEGS = None
+
+
+def frame_lines():
+    """Round 19: the upper walls' thin dark lines (window frames, mullions, floor seams, panel joints), found as
+    straight lines (city.ruled_lines mode='line') so they can be ruled thin instead of traced thick."""
+    global _FSEGS
+    if _FSEGS is None:
+        walls = (build | fg) & ~signs & ~back & ~road & (YY < 560) & ~(nd.gaussian_filter(RAWL, 2) < 0.15)
+        walls &= (XX < 560) | (XX > 1150)        # the big buildings; the far blocks' windows are too small
+        _FSEGS = city.ruled_lines(RAWL, vp=VP, families=('h', 'v', 'vp'), mask=walls, sigma=0.8, contrast=0.07,
+                                  min_len=28, mode='dark', along=3)
+        # rain streaks on the walls are thin dark verticals too: keep a short vertical only where it stands in a
+        # light window (a mullion), long ones (corners, panel joints) anywhere
+        _lt = nd.gaussian_filter(RAWL, 4)
+        _k = []
+        for sg in _FSEGS:
+            x0, y0, x1, y1 = sg[:4]
+            vert = abs(x1 - x0) < 0.2 * abs(y1 - y0)
+            ln = np.hypot(x1 - x0, y1 - y0)
+            if vert and ln < 70 and _lt[int((y0 + y1) / 2), int((x0 + x1) / 2)] < 0.62:
+                continue
+            _k.append(sg)
+        _FSEGS = _k
+        # the along-smoothing runs a mullion a few px past the frame it stops at: trim both ends
+        _t = []
+        for x0, y0, x1, y1, st_ in _FSEGS:
+            d = np.hypot(x1 - x0, y1 - y0); ux, uy = (x1 - x0) / d * 3, (y1 - y0) / d * 3
+            _t.append((x0 + ux, y0 + uy, x1 - ux, y1 - uy, st_))
+        _FSEGS = _t
+    return _FSEGS
+
+
+def frame_band():
+    from PIL import ImageDraw
+    im = Image.new('L', (RW, RH), 0)
+    d = ImageDraw.Draw(im)
+    for s in frame_lines():
+        d.line(s[:4], fill=1, width=5)
+    return np.asarray(im, bool)
 
 
 def inklines(sh):
     m = line_mask()
-    n, beta = trace.ink_line_art(sh, upm(m), pens=('maru', 'g_pen'), min_len_px=14, seed=41000, weight=1.25, even=0.6,
+    if FRAMES:
+        m = m & ~frame_band()        # round 19: those are ruled (frames()), not traced
+    n, beta = trace.ink_line_art(sh, upm(m), pens=('maru', 'g_pen'), min_len_px=14, seed=41000, weight=float(os.environ.get('LW', 1.25)), even=0.6,
                                   beta_px=8.0)   # round 8: thick blobs were filled as black drips
     return n
 
@@ -1164,11 +1330,15 @@ def draw(sh, parts=('base', 'sky', 'neon', 'ruled', 'cross', 'wires', 'furniture
         if 'sky' in parts:
             out['stars'] = sky(sh)
         if 'ruled' in parts:
-            out['lattice'] = lattice(sh)
+            out['lattice'] = 0 if NOHAND else lattice(sh)
         if 'neon' in parts:
             out['neon'] = neon(sh)
         if 'ruled' in parts and os.environ.get('LSRC') == 'manga':
             out['inklines'] = 0 if os.environ.get('NOINK') else inklines(sh)   # the reference's own lines, inked
+            out['lattice'] = lattice2(sh)
+            if FRAMES:
+                out['frames'] = city.rule(sh, frame_lines(), to_page=P, pen=os.environ.get('FRAMEPEN', 'g_pen'), pressure=FRAMEP,
+                                          strength=(0.07, 0.2))
             # round 8: the long building edges ruled too; traced, the dot screen breaks them into stubs
             out['ruled'] = city.rule(sh, [s for s in segments() if np.hypot(s[2] - s[0], s[3] - s[1]) > 40],
                                      to_page=P, pen='g_pen', pressure=(0.4, 0.75), strength=(0.06, 0.25))

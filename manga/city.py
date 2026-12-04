@@ -45,7 +45,7 @@ def _grid(family, shape, vp, r_ref, tilt=0.0):
 
 
 def ruled_lines(gray, vp=None, families=FAMILIES, mask=None, sigma=1.0, contrast=0.07, min_len=18, gap=3,
-                r_ref=700.0, along=2.0, tilts=(-4.5, -3, -1.5, 0, 1.5, 3, 4.5), dedupe=2.0):
+                r_ref=700.0, along=2.0, tilts=(-4.5, -3, -1.5, 0, 1.5, 3, 4.5), dedupe=2.0, mode='edge'):
     """Straight structural edges of a reference, as segments [(x0, y0, x1, y1, strength), ...] in its px.
 
     gray      -- the reference's lightness (H, W), 0..1.
@@ -60,9 +60,17 @@ def ruled_lines(gray, vp=None, families=FAMILIES, mask=None, sigma=1.0, contrast
                  the picture, and a line 3 degrees off breaks into stubs on an untilted grid.
     dedupe    -- px: a segment lying within this distance of a longer one already kept (the same edge found at a
                  neighbouring tilt) is dropped.
+    mode      -- 'edge' finds steps in lightness (a face against a face); 'line' finds thin dark lines on a face (a
+                 floor seam, a panel joint), where `contrast` is how much darker the line is than the face on both
+                 sides; 'dark' finds anything darker than its surroundings: thin lines and the dark lip of a step
+                 (a window frame against bright glass), so it finds frames 'line' misses, with more strays.
     Each edge is found once per grid: a row is kept only where its step is stronger than its two neighbours'.
     """
     g = nd.gaussian_filter(np.asarray(gray, np.float32), sigma)
+    if mode == 'dark':
+        # darker than the surroundings (a wide blur): thin lines, and also the dark lip of a step, which is what a
+        # window frame against bright glass is
+        g = nd.gaussian_filter(np.asarray(gray, np.float32), 4.0 * sigma + 2.0) - g
     H, W = g.shape
     m = None if mask is None else np.asarray(mask, np.float32)
     out = []
@@ -72,8 +80,22 @@ def ruled_lines(gray, vp=None, families=FAMILIES, mask=None, sigma=1.0, contrast
         xs, ys, step = _grid(fam, (H, W), vp, r_ref, tilt)
         inside = (xs >= 0) & (xs <= W - 1) & (ys >= 0) & (ys <= H - 1)
         v = nd.map_coordinates(g, [ys, xs], order=1, mode='nearest')
-        e = np.zeros_like(v)
-        e[1:-1] = (v[2:] - v[:-2]) * 0.5 / np.maximum(step[1:-1], 1e-3)
+        if mode == 'dark':
+            e = np.maximum(v, 0)
+        elif mode == 'line':
+            # a thin dark line is darker than the face on BOTH sides of it (a step is darker on one side only):
+            # compare each row with the rows ~2.5 px to either side and keep the lighter of the two
+            kc = np.clip(np.round(2.5 / np.maximum(step[0], 1e-3)), 1, 12).astype(int)
+            e = np.zeros_like(v)
+            for k in np.unique(kc):
+                cols = kc == k
+                up_, dn_ = np.roll(v, k, axis=0), np.roll(v, -k, axis=0)
+                e[:, cols] = np.maximum(np.minimum(up_, dn_) - v, 0)[:, cols]
+            e[:int(kc.max())] = 0
+            e[-int(kc.max()):] = 0
+        else:
+            e = np.zeros_like(v)
+            e[1:-1] = (v[2:] - v[:-2]) * 0.5 / np.maximum(step[1:-1], 1e-3)
         e = nd.gaussian_filter1d(e, along, axis=1)
         a = np.abs(e)
         nms = np.zeros_like(a, bool)

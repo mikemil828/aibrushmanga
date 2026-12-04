@@ -212,3 +212,24 @@ Michael: 0.35 mm stipple looked too grainy. Tested 0.15 / 0.20 / 0.25 mm on the 
 600 dpi (coverage within 0.015 of the level at all three). 0.15 mm is under 2 px on the 8 px/mm screen draft and
 shows a grid there; at 600 dpi its dots are about 2.5 px, near the printer's limit. 0.20 mm is now the default
 (`GRAIN=0.15` to try the finer one).
+
+### v2 round 19 (2026-12-04)
+Weak-spot round (Michael: work on the weak spots).
+- Window frames, mullions and floor seams on the two big mid-height buildings are found as straight thin dark
+  lines (new `city.ruled_lines(..., mode='dark')`; `mode='line'` finds only lines darker on both sides) and ruled
+  with a thin G-pen. Blurred into the tone they had come out as thick wobbly dark bands, so on the upper walls the
+  tone is now read with those lines filled in from their surroundings. Short verticals stay only inside light
+  windows (on the walls they were rain streaks). `FRAMES=0` / `TONEFILL=0` turn this off.
+- The roof truss is redrawn from ref-manga as light bars on black (`TRUSS_BARS`, `TRUSS_BRACES`); v1's hand lattice no
+  longer fit and the traced lines there were black blobs.
+- Sign glyphs come from ref-manga: white strokes where it is near white, its own grey outlines inked, the face a
+  light tone (at least 0.28) so the glyphs read. `GLYPHS=0` keeps v1's colour tubes.
+- Walker reflections are broken into vertical streaks, and each umbrella gets a pale upside-down copy below its
+  walker's reflection.
+- The near road's dark asphalt is a dense stipple (level up to 0.96) instead of solid black; solid, its top edge
+  read as a row of tombstones (`ROADKIND=black` for the old one).
+- The "dot screen undershoots at the dark end" note was wrong: the screen lays within 0.03 of what is asked. The
+  dark end looks lighter on screen because the preview paper is 0.96 and ink 0.07, and the tone stops at 0.84.
+Still weak: street-level shop fronts are washed out (plants, awnings and shop windows of the reference missing), the
+near buildings lack their panel joints, the right building's dark window row is black blobs, glyph strokes on the
+big top-left sign are lumpy, the far blocks' small windows are soft.

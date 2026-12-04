@@ -30,6 +30,20 @@ def test_ruled_lines_dedupes_tilted_copies():
     assert len(segs) == 1
 
 
+def test_ruled_lines_line_mode_finds_thin_seams_not_steps():
+    g = np.full((120, 200), 0.6, np.float32)
+    g[40, 20:180] = 0.2                         # a thin dark seam across a face
+    g[90:, :] = 0.2                             # and a step (a face against a darker face)
+    segs = city.ruled_lines(g, families=('h',), min_len=40, mode='line', contrast=0.05)
+    ys = [0.5 * (s[1] + s[3]) for s in segs]
+    assert any(abs(y - 40) < 2 for y in ys)
+    assert not any(85 < y < 95 for y in ys)     # the step's own edge is not a line
+    dark = city.ruled_lines(g, families=('h',), min_len=40, mode='dark', contrast=0.05)
+    assert any(abs(0.5 * (s[1] + s[3]) - 40) < 2 for s in dark)
+    edges = city.ruled_lines(g, families=('h',), min_len=40)
+    assert any(85 < 0.5 * (s[1] + s[3]) < 95 for s in edges)
+
+
 def test_glow_and_stars():
     m = np.zeros((50, 50), bool); m[25, 25] = True
     gl = city.glow(m, 10)
