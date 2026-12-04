@@ -90,5 +90,7 @@ Round 9 (Michael's notes on the panel):
 - The pine at left: drawn crisp. The tone is no longer eased there and is capped at a light value, the branches
   are black from the unblurred value, and the needles are short strokes, denser on the dark undersides, with tufted
   pad edges.
-- The white samurai's hand on the hilt: the reference had five finger rolls plus the thumb (its error, Michael said), so the whole hand (four fingers, thumb, back of the hand, the hilt between) is
-  redrawn by hand. The nostril was moved onto the reference's nostril, an oval tilted down to the right.
+- The white samurai's hand on the hilt has five finger rolls in the reference (its error). Two hand-drawn
+  four-finger versions did not work, so at Michael's word it stays as traced (FIST=1 brings the redraw back).
+- The nostril sits on the reference's nostril, an oval tilted down to the right; the nose's paper patch and the
+  brow line over it stop at the face edge.

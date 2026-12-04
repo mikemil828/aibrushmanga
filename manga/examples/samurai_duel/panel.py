@@ -121,7 +121,8 @@ FIST_LINES = [
 ]
 _fi = Image.new('L', (PW, PH), 0)
 ImageDraw.Draw(_fi).polygon([(x * S, y * S) for x, y in FIST_FILL], fill=1)
-FISTZ = np.asarray(_fi, bool)
+FIST = os.environ.get('FIST', '0') == '1'      # Michael: keep the hand as traced (the redraws did not work)
+FISTZ = np.asarray(_fi, bool) & FIST
 BL &= ~FISTZ
 # round 9 (Michael: the pine at left was blurry): its pads are drawn crisp: the tone not eased, the branches black
 # from the unblurred value, and each pad's edge a row of small needle tufts
@@ -198,7 +199,7 @@ DISCS = {n: r4.roof_discs(n) for n in r4.ROOFS}
 TILE_TONE = float(os.environ.get('TILE_TONE', 0.3))
 EYE_LOWER = [(504.5, 466), (508, 473), (514, 476.5), (521, 476.5)]
 EYE_PUPIL = (518.5, 470.5, 2.6)
-NOSE_FILL = [(538, 484.5), (559, 484.5), (556, 491), (549, 499), (540.5, 499)]
+NOSE_FILL = [(538, 484.5), (551, 485), (550, 491), (546, 499), (540.5, 499)]   # round 9c: kept inside the face edge
 # round 9 (Michael: the closed outline with two dots read as a second eye): an open nose, as an inker draws one
 # turned away: the tip's underside and one small nostril, no closed outline
 NOSE_LINES = [([(538.8, 489), (539.5, 493.5), (542, 496.8), (546, 498.2), (549.5, 497)], 0.45),
@@ -386,7 +387,8 @@ def draw(sh):
                             continue
                         sh.stroke(FR.pts(pts[run]), pen='g_pen', pressure=0.55 if side > 0 else 0.3,
                                   taper=(1.0, 2.5))
-        with sh.part('figures'):
+        if FIST:
+          with sh.part('figures'):
             sh.fill(full(FISTZ), mode='white')
             _hb = Image.new('L', (PW, PH), 0)
             ImageDraw.Draw(_hb).polygon([(x * S, y * S) for x, y in FIST_BLACK], fill=1)
@@ -411,7 +413,7 @@ def draw(sh):
                 _v = -(XX - nx * S) * np.sin(0.6) + (YY - ny * S) * np.cos(0.6)
                 sh.fill(full((_u / (2.4 * nr * S)) ** 2 + (_v / (1.4 * nr * S)) ** 2 <= 1))
             # the heavy underside of the brow-bridge over the nose
-            sh.stroke(FR.pts([(538, 486.5), (546, 485.3), (555, 485.5)]), pen='g_pen', pressure=0.75, taper=(1.0, 0.3))
+            sh.stroke(FR.pts([(538, 486.5), (544, 485.6), (550, 485.6)]), pen='g_pen', pressure=0.75, taper=(1.0, 0.6))
         # 4a'. the speed arcs: a white streak with a thin line on each side, tapered at both ends
         with sh.part('effects'):
             for A in ARCS:
