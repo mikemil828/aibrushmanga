@@ -63,9 +63,14 @@ All in `manga/examples/`, each with its own README:
 - `pool_page/`: a four-panel B4 page from a reference illustration (place, wave, face, full figure). The
   recommended starting point.
 - `forest_path/`: a wide panel with no figure: trunks, light shafts, moss, roots and ferns.
+- `neon_city/`: a rainy shopping street at night: ruled perspective buildings, neon signs, stipple walls, wet road.
+- `samurai_duel/`: a tall night panel with two figures, drawn from a screened reference and its colour original.
+- `cherry_blossom/`: a girl under cherry blossom, the first example in the published-manga look.
 - `rice_field/`: a landscape panel with line-tone water, dot-tone land and hand-drawn seedlings.
 - `expressions/` and `expressions_grid/`: eight and nine expressions of one face, drawn with `manga.face`.
 - `pencil_sketch/`: a bust and a six-angle character sheet drawn without a reference, pencil construction first.
+- `head_angles/`, `hand_poses/`, `pose_construction/` and `pose_library/`: head and hand construction, poses read
+  from pictures, and the hand, head and body pose libraries.
 - `sampler.py`: every tool on one sheet.
 
 ## Recent updates
@@ -73,62 +78,71 @@ All in `manga/examples/`, each with its own README:
 Every pull request merged into `main` gets a GitHub release (patch bump by default; label a PR `release:minor`,
 `release:major` or `release:skip` to change that). See [Releases](https://github.com/mikemil828/aibrushmanga/releases).
 
-- **Body pose library.** 52 whole-body poses (standing from five sides, walking, running, jumping, sitting,
+- **v0.1.23, 2026-12-04, neon city street (#10).** A rainy shopping street at night (`examples/neon_city/`), drawn
+  from a reference redrawn in the published-manga look. New `manga.city`: `ruled_lines` and `rule` (building edges
+  read off the reference and inked ruler-straight toward the vanishing point), `glow` (neon tubes on a toned face),
+  `stars`, rain, `lines_filled`, `frames` (window frames and seams), `reflect` (wet-road copies) and `glyphs` (sign
+  lettering). Also new from it: a blue-noise `stipple` tone (dense stipple for near-black, solid black only where the
+  reference is black), `manga.cache` (slow reference analysis cached on disk), `manga.quick --fast` (one area in
+  about 15 s), `checks.ink_value` and `checks.value_grid` (values measured in ink, cell by cell against the
+  reference), and workflow points 42-44.
+- **v0.1.22, 2026-12-04, workflow lessons (#28).** Points 35-41 in `manga/README.md` from the samurai duel: audit the
+  reference first, generate references for hard parts in round 1, name a fault before fixing it, read each round at
+  viewing size.
+- **v0.1.19, 2026-12-04, samurai duel (#18).** A tall night panel drawn from a screened ComfyUI reference and its colour original
+  (`examples/samurai_duel/`): the colour original is registered to the reference with an affine fit, the faces come
+  from the reference's own dark pixels, the blades are fitted as smooth edges round a hand-read centre line, and
+  the night sky and wet stones keep a light tone instead of paper.
+- **v0.1.18 and v0.1.20, 2026-12-04, faster tests (#25, #26).** The default `pytest manga/tests` run is about 9 s (about 5.5 s with
+  `pytest-xdist`, `-n auto`); the print-test page is marked `slow` and still runs in CI.
+- **v0.1.17, 2026-12-04, upstream sync (#24).** Merged one upstream commit (factura files and a small oil-engine
+  tweak); upstream history is kept.
+- **v0.1.16, 2026-12-04, code-review fixes (#23).** Bugs found by an outside code review, each checked first:
+  `build --cached` now keys on the script itself and stamps prints only after they succeed, `geom.visible_runs` keeps
+  closed loops, review crops near the page edge are padded instead of wrapped, and `Frame.up` clips to the page.
+- **v0.1.15, 2026-12-03, body pose library and 3D figure (#21).** 52 whole-body poses (standing from five sides, walking, running, jumping, sitting,
   kneeling, lying, fighting and sword poses, carrying, body language, high and low cameras) read from Krea 2 reference
   photos by DWPose and MediaPipe into `manga/pose_library/bodies.json`, with depth and the head's angle;
   `sketch.body(sh, pose.body_pose('run_side', at=(500, 700), torso=180))` draws it as a turning mannequin (ribcage
   and pelvis that face the way the body does, tubes for limbs, wedge feet, nearer parts covering farther ones,
   the head included in that order); `sketch.figure(..., depth=, feet=)` and `sketch.head` do the parts. See `manga/examples/pose_library/bodies.png`. `pose.detect_body` reads
-  a body from any photo.
-- **Generated references.** 38 colour + manga reference pairs made with ComfyUI (Krea 2 photo, then a manga img2img pass that
+  a body from any photo; the three poses the generator would not make have hand-marked joints.
+- **v0.1.14, 2026-12-03, generated references (#20).** 38 colour + manga reference pairs made with ComfyUI (Krea 2 photo, then a manga img2img pass that
   lines up with it): leaves, canopy, rocks, far signs, a taxi from three angles, soft cloth, poles, signals, crossings, wet
   road, left hands and new hand poses, and the far side of the head. Kept in the project files under `manga/references/`;
-  `manga/REFERENCES-WANTED.md` lists what arrived.
-- **Samurai duel (#18).** A tall night panel drawn from a screened ComfyUI reference and its colour original
-  (`examples/samurai_duel/`): the colour original is registered to the reference with an affine fit, the faces come
-  from the reference's own dark pixels, the blades are fitted as smooth edges round a hand-read centre line, and
-  the night sky and wet stones keep a light tone instead of paper.
-- **Faster tests (#25, #26).** The default `pytest manga/tests` run is about 9 s (about 5.5 s with
-  `pytest-xdist`, `-n auto`); the print-test page is marked `slow` and still runs in CI.
-- **Body pose library and 3D figure (#21, v0.1.15).** 52 whole-body poses from Krea references in
-  `manga/pose_library/bodies.json` (`pose.body_pose`, `detect_body`), hand-marked joints for the three poses the
-  generator would not make, and a 3D mannequin: `sketch.figure` with turning ribcage and pelvis, tapered tube limbs
-  and depth order, plus `sketch.body` with the head overlapped.
-- **Generated references (#20, v0.1.14).** 38 colour and manga reference pairs (foliage, rocks, far signs, a car,
-  cloth, city parts, hands, the far side of the head) in `manga/references/`; `REFERENCES-WANTED.md` moved them to
-  "Got it".
-- **Hand pose library.** 24 right-hand poses (relaxed views, fists, pointing, peace, OK, thumbs up, holding a pencil,
+  `manga/REFERENCES-WANTED.md` moved them to "Got it".
+- **v0.1.13, 2026-12-03, hand and head pose libraries (#19).** 24 right-hand poses (relaxed views, fists, pointing, peace, OK, thumbs up, holding a pencil,
   phone, cup or sword...) read from reference photos into `manga/pose_library/hands.json`; `pose.hand_pose('thumbs_up',
   centre, size)` feeds `sketch.hand` directly. See `manga/examples/pose_library/library.png`.
-- **Head pose library.** 21 head angles (front to profile, looking down and up, leaning, seen from above and below)
+  21 head angles (front to profile, looking down and up, leaning, seen from above and below)
   read from reference photos into `manga/pose_library/heads.json`; `sketch.head(sh, c, r,
   **pose.head_pose('three_quarter_down')['head'])`. See `manga/examples/pose_library/heads.png`. `sketch.head` now
   nods up to 60 degrees (`nod` -2..2; heads up to 30 degrees draw exactly as before).
-- **Hair, head angles and hands (#16).** Michael's hair, head-angle and hand references in
+- **v0.1.12, 2026-12-02, hair, head angles and hands (#16).** Michael's hair, head-angle and hand references in
   `manga/references/`; `manga.hair` (hair as flow: stipple steps, strands, white slivers); two new examples,
   `head_angles` (six angles of one girl) and `hand_poses` (six hands). `manga.pose` (hand joints and head angles
   from a picture, marked points or DWPose JSON), `sketch.hand` and `manga.hand` (hand construction and ink), and
   `examples/pose_construction` (one hand bent into new poses, heads read back as angles).
-- **Review and rules tooling.** `python -m manga.review` (one command per review round, numbered folders),
+- **v0.1.11, 2026-12-01, review tooling (#17).** `python -m manga.review` (one command per review round, numbered folders),
   `checks.outline_check` and `checks.moire_check`, `manga.strokes` (stroke count against a hand), `manga.manner`
   (`tools.manner`: measure a sample's line width, stroke length, direction and grey levels), `manga.flat` (a few flat
   tone values), `manga.gallery` (seven-fragment regression gallery), `build --cached` and `quick --paste`.
-- **Cherry-blossom girl (#15).** A tall panel drawn from the first reference in the published-manga
+- **v0.1.10, 2026-12-01, cherry-blossom girl (#15).** A tall panel drawn from the first reference in the published-manga
   look (`examples/cherry_blossom/`): hand-drawn manga eyes, freckles, straw weave, black hair with scraped shine.
   New helpers from it: `face.round_iris`, `manga.blossom`, `texture.weave_rings`, `prep.colour_original` and
   `prep.fold_tone` (shading from a screened reference's colour original), `Sheet.reserve` (traced lines stay off
   hand-drawn parts), `python -m manga.marks` (a marked-up image to coordinates), `python -m manga.variants`
   (strengths side by side) and `animate --order lines` (lines first, then tone).
-- **2026-11-30, pen/tone print test (#13).** `python -m manga.printtest make` draws a Letter 600 dpi calibration
+- **v0.1.9, 2026-12-01, pen/tone print test (#13).** `python -m manga.printtest make` draws a Letter 600 dpi calibration
   page (line widths, pens, tone steps, gradients, hatching, black/white, moiré, gratings, lettering); `analyze`
   measures a scan of the printed page against the file.
-- **Lettering fonts (#14).** Ten lettering roles (`face=` in `effects.caption`: dialogue, caption, shout, sfx,
+- **v0.1.8, 2026-11-30, lettering fonts (#14).** Ten lettering roles (`face=` in `effects.caption`: dialogue, caption, shout, sfx,
   sfx_outline, sfx_heavy, japanese, japanese_serif, note, note_light) backed by OFL fonts; Japanese text falls back
   to a kana-capable face automatically.
-- **v0.1.6, 2026-11-29, README (#11).** The README leads with the manga fork, its features and these updates.
 - **v0.1.7, 2026-11-30, canopy, rocks and checks (#12).** `nature.canopy` and `nature.rock` (faceted planes),
   `manga.checks` (black/white share against the reference, bare tone cuts), `manga/REFERENCES-WANTED.md`, the
   published-manga look as the house style (`[look] style = "cel"` brings the old look back), forest round 11.
+- **v0.1.6, 2026-11-29, README (#11).** The README leads with the manga fork, its features and these updates.
 - **v0.1.5, 2026-11-29, forest path (#9).** A purely environmental panel drawn from a reference, new `nature`
   helpers (`clump_edge`, `moss`, `scallops`), and faster workflow tools: `manga.quick` and `Sheet.only` for
   drawing one area, `tools.trio` and `tools.tiles` for review, `manga.build` for page, journal and print in one go.
@@ -143,9 +157,6 @@ Every pull request merged into `main` gets a GitHub release (patch bump by defau
 - **2026-11-27, drawing films (#4).** `python -m manga.animate` turns a journal into an MP4 or GIF.
 - **2026-11-27, the manga engine (#1).** Pens, tone, hatching, effects, panels, journal replay and the pool page.
 
-
-Not merged yet: a neon city street panel with `manga.city` (ruled buildings, neon glow, stars, rain) in #10.
-
 What it can't do yet (real photos, curved hatching spacing, vertical lettering, moiré checks) is listed at the
 end of `manga/README.md`.
 
@@ -158,7 +169,7 @@ exceptions:
 
 - `manga/fonts/` holds the lettering fonts (Comic Neue, Shantell Sans, Bangers, Rampart One, Dela Gothic One, Noto Sans JP and Noto Serif JP subset to JIS X 0208, Kalam, Patrick Hand), all under the SIL Open Font License 1.1 (`manga/fonts/OFL-*.txt`).
 - The `ref.png` reference images in `manga/examples/` (pool_page, rice_field, expressions, expressions_grid,
-  forest_path) are artwork by or supplied by the fork's owner (mikemil828), all rights reserved. They are included
+  forest_path, cherry_blossom, samurai_duel, neon_city) are artwork by or supplied by the fork's owner (mikemil828), all rights reserved. They are included
   only so the examples can be run and are not covered by the AGPL (see the `REF-LICENSE.txt` beside each).
 
 ---
