@@ -4,8 +4,13 @@ A rainy shopping street at night seen from above, drawn from `ref.png` (1920 x 1
 all rights reserved, see `REF-LICENSE.txt`). A test of the engine on an urban environmental scene.
 
     python3 prep.py      # zones.npz: sky + far city, neon signs and their tubes, lit windows, road, foreground
-    python3 panel.py     # panel.png + page.jsonl (about 1 minute)
-    python3 review.py panel.png out/   # close-ups beside the reference
+    python3 panel.py     # panel.png + page.jsonl from ref-manga.png (about 1 minute, 40 s with a warm cache)
+    REF=ref-manga.png python3 review.py panel.png out/   # close-ups beside the reference
+
+`panel.py` now draws only the v2 look (from `ref-manga.png`). The v1 drawing from the colour `ref.png` and the
+round-by-round test switches below (`LSRC`, `GLYPHS`, `FRAMES`, `WALLKIND`, `ROADKIND`, ...) were removed in round 21;
+read them with `git show dca082b:manga/examples/neon_city/panel.py` (run it without `LSRC` for v1). Switches left:
+`FRAG`/`OUT`/`FAST` (draw one area), `NOINK` (skip the traced lines), `GRAIN` (stipple dot spacing, mm).
     python3 -m manga.replay manga/examples/neon_city/page.jsonl --scale 2 --out print.png
 
 The plan is at the top of `panel.py`. Hand data (poles, lamps, signals, taxi, umbrellas, railings, crosswalk
@@ -245,3 +250,8 @@ Michael picked the first two recommendations after round 19.
   thin lines filled in), `frames` (frames, mullions and seams to rule), `reflect` (wet-road copies) and `glyphs`
   (sign lettering from a redrawn reference). The panel uses them; the result matches round 19 (0.09% of pixels
   differ, all in one sign's face tone).
+
+### v2 round 21 (2026-12-04): script split
+The v1 code (its hand walls, railings, lattice, taxi, window frames and the colour-reference path) and every test
+switch whose test was settled are gone from `panel.py`: 953 lines instead of 1395, and the panel is pixel-identical
+to round 20. v1 stays readable in git history (commit dca082b, see the top of this file).
