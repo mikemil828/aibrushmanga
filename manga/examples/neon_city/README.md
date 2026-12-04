@@ -233,3 +233,15 @@ Weak-spot round (Michael: work on the weak spots).
 Still weak: street-level shop fronts are washed out (plants, awnings and shop windows of the reference missing), the
 near buildings lack their panel joints, the right building's dark window row is black blobs, glyph strokes on the
 big top-left sign are lumpy, the far blocks' small windows are soft.
+
+### v2 round 20 (2026-12-04): faster tries, helpers moved into the engine
+Michael picked the first two recommendations after round 19.
+- Fast area previews. `FRAG=x0,y0,x1,y1 OUT=try.png` now draws only that area (tools.fragment), exactly as the full
+  panel has it: 28 s instead of about 60. `FAST=1` (or `python -m manga.quick panel.py --ref-box ... --fast`) also
+  scales the reference arrays up for the area alone: about 15 s, near-exact (a few rain streaks move). The slow
+  reference analysis (ruled edges, stars, level map, line mask) is cached on disk (`manga.cache`), so a full
+  render is 52 s instead of 72 once the cache is warm.
+- This panel's round-19 tricks are now `city` helpers any city or interior can use: `lines_filled` (tone with the
+  thin lines filled in), `frames` (frames, mullions and seams to rule), `reflect` (wet-road copies) and `glyphs`
+  (sign lettering from a redrawn reference). The panel uses them; the result matches round 19 (0.09% of pixels
+  differ, all in one sign's face tone).

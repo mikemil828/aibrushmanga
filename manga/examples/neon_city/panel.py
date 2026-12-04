@@ -85,19 +85,9 @@ if os.environ.get('LSRC') == 'manga' and int(os.environ.get('TONEFILL', 1)):
     # round 19: the window frames and mullions are thin dark lines; blurred into the tone they came out as thick
     # dark bands. On the upper walls the tone is read with those lines filled in from their surroundings (the
     # wall's own stipple is too fine to count as a line), and the ink carries them thin.
-    _dk = nd.gaussian_filter(_m, 0.7) < 0.4
-    _ln = np.zeros_like(_dk)
-    for _a in np.linspace(0, np.pi, 12, endpoint=False):
-        _kk = np.zeros((15, 15), bool)
-        for _t in np.linspace(-7, 7, 60):
-            _kk[int(round(7 + _t * np.sin(_a))), int(round(7 + _t * np.cos(_a)))] = True
-        _ln |= nd.binary_opening(_dk, structure=_kk)
-    _ln = nd.binary_dilation(_ln & ~(nd.gaussian_filter(_dk.astype(np.float32), 3) > 0.8), iterations=1)
-    _w = (~_ln).astype(np.float32)
-    _fill = nd.gaussian_filter(_m * _w, 2.0) / np.maximum(nd.gaussian_filter(_w, 2.0), 0.05)
-    # only the two big mid-height buildings: the far blocks' small windows turned into fence posts
+    _fill, _ln = city.lines_filled(_m, thr=0.4, length=15, blur=2.0)      # round 20: now a city helper
     _up = nd.gaussian_filter(((build | fg) & ~signs & (YY < 560) & ((XX < 560) | (XX > 1150))).astype(np.float32), 3)
-    L = _up * np.where(nd.gaussian_filter(_w, 2.0) > 0.05, _fill, L) + (1 - _up) * L
+    L = _up * _fill + (1 - _up) * L
 shops = nd.binary_closing(lit, iterations=6) & build & (YY > 520) & ~signs & (np.abs(XX - VP[0]) > 120)
 
 
@@ -498,8 +488,6 @@ def neon(sh, variant=None):
     n = 0
     tb = nd.binary_dilation(tubes, iterations=1) & signs
     from manga import frame as _fr
-    gw_all = nd.gaussian_filter(RAWL, 1.5)
-    gd_all = nd.gaussian_filter(RAWL, 0.8)
     for i, sl in enumerate(nd.find_objects(sign_lab), 1):
         if _fr._WINDOW is not None:
             # drawing one area (manga.quick): a sign entirely outside it adds nothing there
@@ -520,25 +508,12 @@ def neon(sh, variant=None):
         if NOHAND and GLYPHS:
             # round 19: the glyphs as the redrawn reference draws them (white strokes, darker face), not v1's
             # colour tubes, which sit a little off and left the glyphs as faint outlines on a pale face
+            strokes, ink, facelv = city.glyphs(RAWL, m, white=GLYPHT, outline=GLYPHD, face_floor=GLYPHF)
+            # v1's colour tubes added where they fit (they hold a stroke together where the redrawn outline is faint)
             inner = np.zeros_like(m)
-            inner[cs] = nd.binary_erosion(m[cs], iterations=4)       # on the sign's own box: much faster
-            gw, gd = gw_all, gd_all
-            # the glyphs' white strokes; v1's colour tubes added where they fit (they hold a stroke together
-            # where the redrawn outline is faint)
-            t = (inner & (gw > GLYPHT)) | (t & inner)
-            fmed = float(np.median(gw[inner])) if inner.any() else 0.8
-            # their outlines, as the reference draws them: grey on a pale face, so darker than the face, not black
-            ink = inner & (gd < min(0.74, fmed - GLYPHD))
-            ic = ink[cs] & ~(nd.gaussian_filter(ink[cs].astype(np.float32), 2.0) > 0.6)   # lines, not dark edges
-            lab_, nl_ = nd.label(ic)
-            if nl_:
-                sz = nd.sum(ic, lab_, range(1, nl_ + 1))
-                ic = np.isin(lab_, 1 + np.nonzero(sz >= 10)[0])
-            ink = np.zeros_like(m)
-            ink[cs] = ic
-            face = m & ~t & ~ink
-            facev = float(np.median(gw[face])) if face.any() else 0.5
-            lay(sh, m & ~t, float(np.clip(1 - facev, GLYPHF, 0.6)))   # a floor so the glyphs read
+            inner[cs] = nd.binary_erosion(m[cs], iterations=4)
+            t = strokes | (t & inner)
+            lay(sh, m & ~t, facelv)
             sh.fill(upm(t), mode='white')
             sh.fill(upm(ink))
             n += 1
@@ -800,20 +775,10 @@ def umbrellas(sh):
                           taper=(0, 0), smooth=False, seed=32400 + 10 * k + j)
             ax = yb + leg
             axes.append((xs_.min(), xs_.max(), ys_.min(), ax))
-            mir = np.zeros_like(m)
-            src = m[ys_.min():yb + 1]
-            h2 = int(round(src.shape[0] * 0.6))
-            if h2 > 2:
-                sq = np.asarray(Image.fromarray(src[::-1].astype(np.uint8) * 255).resize((src.shape[1], h2)), bool)
-                y0m = int(ax) + 3
-                y1m = min(y0m + h2, RH)
-                mir[y0m:y1m] = sq[:y1m - y0m]
+            # round 19/20: mirrored 0.6 high below the legs, broken into streaks (city.reflect)
+            mir = city.reflect(m, ax, squash=0.6, gap=3, streak=0.25, seed=900 + k, bottom=yb)
+            if mir.any():
                 mir = mir & ~cw | (mir & cw & stripes)          # on the crossing it shows only on the paint
-                # round 19: darker (the reference's are near-black streaks on the paint), broken into
-                # vertical streaks the way wet asphalt breaks a reflection
-                rng_ = np.random.default_rng(900 + k)
-                cols = np.repeat(rng_.random(RW // 2 + 1) > 0.25, 2)[:RW]
-                mir &= cols[None, :]
                 tone(sh, upm(mir), level=REFLV, lpi=LPI)
 
     for k, (xl, yr, xr, yt) in enumerate(st.UMBRELLAS):
@@ -1288,26 +1253,7 @@ def frame_lines():
     if _FSEGS is None:
         walls = (build | fg) & ~signs & ~back & ~road & (YY < 560) & ~(nd.gaussian_filter(RAWL, 2) < 0.15)
         walls &= (XX < 560) | (XX > 1150)        # the big buildings; the far blocks' windows are too small
-        _FSEGS = city.ruled_lines(RAWL, vp=VP, families=('h', 'v', 'vp'), mask=walls, sigma=0.8, contrast=0.07,
-                                  min_len=28, mode='dark', along=3)
-        # rain streaks on the walls are thin dark verticals too: keep a short vertical only where it stands in a
-        # light window (a mullion), long ones (corners, panel joints) anywhere
-        _lt = nd.gaussian_filter(RAWL, 4)
-        _k = []
-        for sg in _FSEGS:
-            x0, y0, x1, y1 = sg[:4]
-            vert = abs(x1 - x0) < 0.2 * abs(y1 - y0)
-            ln = np.hypot(x1 - x0, y1 - y0)
-            if vert and ln < 70 and _lt[int((y0 + y1) / 2), int((x0 + x1) / 2)] < 0.62:
-                continue
-            _k.append(sg)
-        _FSEGS = _k
-        # the along-smoothing runs a mullion a few px past the frame it stops at: trim both ends
-        _t = []
-        for x0, y0, x1, y1, st_ in _FSEGS:
-            d = np.hypot(x1 - x0, y1 - y0); ux, uy = (x1 - x0) / d * 3, (y1 - y0) / d * 3
-            _t.append((x0 + ux, y0 + uy, x1 - ux, y1 - uy, st_))
-        _FSEGS = _t
+        _FSEGS = city.frames(RAWL, walls, vp=VP)        # round 20: now a city helper (trim, mullion filter)
     return _FSEGS
 
 

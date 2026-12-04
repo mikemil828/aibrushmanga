@@ -221,3 +221,117 @@ def rain(sheet, box, level=None, rng=None, count=900, angle=8.0, length_mm=(3.0,
             sheet.stroke([p0, p1], pen='maru', pressure=pr * 0.6, taper=(0.3, 0.3), seed=k)
             ni += 1
     return nw, ni
+
+
+# ------------------------------------------------------------------ helpers read off a redrawn (manga) reference
+def _line_open(dark, length=15, n=12):
+    """Pixels of `dark` that lie on a straight run of `length` px in one of n directions (lines, not dots)."""
+    out = np.zeros_like(dark)
+    h = length // 2
+    for a in np.linspace(0, np.pi, n, endpoint=False):
+        k = np.zeros((2 * h + 1, 2 * h + 1), bool)
+        for t in np.linspace(-h, h, 4 * length):
+            k[int(round(h + t * np.sin(a))), int(round(h + t * np.cos(a)))] = True
+        out |= nd.binary_opening(dark, structure=k)
+    return out
+
+
+@cache.disk
+def lines_filled(gray, thr=0.4, length=15, blur=2.0, dense=0.8):
+    """A reference's lightness with its thin dark lines filled in from their surroundings, and the lines' mask.
+
+    Blurred into a tone level, a window frame or a mullion comes out as a thick soft dark band; read the tone from
+    the filled image and ink the lines instead (thin, ruled: frames()). A line is dark (< thr after a 0.7 px blur)
+    and lies on a straight run of `length` px; a fine stipple or screen texture is too short to count, and dense
+    dark areas (`dense` share of dark around) are areas, not lines. Returns (filled, lines) at the gray's size;
+    `filled` is blurred by `blur` like the tone source it replaces."""
+    g = np.asarray(gray, np.float32)
+    dk = nd.gaussian_filter(g, 0.7) < thr
+    ln = _line_open(dk, length) & ~(nd.gaussian_filter(dk.astype(np.float32), 3) > dense)
+    ln = nd.binary_dilation(ln, iterations=1)
+    w = (~ln).astype(np.float32)
+    ws = nd.gaussian_filter(w, blur)
+    filled = nd.gaussian_filter(g * w, blur) / np.maximum(ws, 0.05)
+    return np.where(ws > 0.05, filled, nd.gaussian_filter(g, blur)).astype(np.float32), ln
+
+
+def frames(gray, mask, vp=None, contrast=0.07, min_len=28, trim=3.0, light=0.62, long_px=70):
+    """The straight thin dark lines of building faces (window frames, mullions, floor seams, panel joints), as
+    segments to rule: ruled_lines(mode='dark') on the raw reference, then
+
+      * every segment trimmed by `trim` px at both ends (the smoothing along a line runs a mullion past the frame
+        it stops at, and ruled it pokes out like a fence post);
+      * a short vertical (under `long_px`) kept only where it stands in a light window (surroundings lighter than
+        `light`): on a wall a short dark vertical is a rain streak, not a mullion.
+    Rule them with a thin G-pen: city.rule(sh, frames(...), to_page=P, pen='g_pen', pressure=(0.35, 0.6))."""
+    g = np.asarray(gray, np.float32)
+    segs = ruled_lines(g, vp=vp, families=('h', 'v', 'vp') if vp is not None else ('h', 'v'), mask=mask,
+                       sigma=0.8, contrast=contrast, min_len=min_len, mode='dark', along=3)
+    lt = nd.gaussian_filter(g, 4)
+    H, W = g.shape
+    out = []
+    for x0, y0, x1, y1, st in segs:
+        ln = np.hypot(x1 - x0, y1 - y0)
+        if abs(x1 - x0) < 0.2 * abs(y1 - y0) and ln < long_px and \
+                lt[min(int((y0 + y1) / 2), H - 1), min(int((x0 + x1) / 2), W - 1)] < light:
+            continue
+        ux, uy = (x1 - x0) / ln * trim, (y1 - y0) / ln * trim
+        out.append((x0 + ux, y0 + uy, x1 - ux, y1 - uy, st))
+    return out
+
+
+def reflect(mask, axis_y, squash=0.6, gap=3, streak=0.25, seed=0, bottom=None):
+    """The copy of a dark shape (a walker, a car) in a wet road: mirrored about the line y = axis_y (its feet or
+    wheels), squashed to `squash` of its height, starting `gap` px below, and broken into 2 px vertical streaks
+    with `streak` of them missing, the way wet asphalt breaks a reflection. `bottom` is the shape's lowest row
+    when it stands above the axis (drawn legs below a cut-out coat); default axis_y. Returns a mask of the same
+    size; tone it (a reflection is a tone, not ink)."""
+    m = np.asarray(mask, bool)
+    out = np.zeros_like(m)
+    ys, xs = np.nonzero(m)
+    if not ys.size:
+        return out
+    top, yb = ys.min(), min(int(axis_y if bottom is None else bottom), m.shape[0] - 1)
+    src = m[top:yb + 1]
+    h2 = int(round(src.shape[0] * squash))
+    if h2 < 2:
+        return out
+    from PIL import Image
+    sq = np.asarray(Image.fromarray(src[::-1].astype(np.uint8) * 255).resize((src.shape[1], h2)), np.uint8) > 127
+    y0 = int(axis_y) + gap
+    y1 = min(y0 + h2, m.shape[0])
+    if y1 > y0:
+        out[y0:y1] = sq[:y1 - y0]
+    cols = np.repeat(np.random.default_rng(seed).random(m.shape[1] // 2 + 1) > streak, 2)[:m.shape[1]]
+    return out & cols[None, :]
+
+
+def glyphs(gray, sign, white=0.95, outline=0.17, face_floor=0.28, erode=4, min_px=10):
+    """A sign's lettering as a redrawn reference draws it: white strokes with grey outlines on a pale face.
+
+    gray -- the raw reference lightness; sign -- one sign's mask. Returns (strokes, ink, face_level): `strokes`
+    are near white (> `white` after a 1.5 px blur) inside the sign (eroded by `erode` px, so its own rim is left
+    out), `ink` the outlines (darker than the face's median by `outline`, thin, specks under `min_px` dropped)
+    and `face_level` the face's tone coverage (1 - its median), at least `face_floor` so the strokes read.
+    A threshold at a fixed grey misses the outlines on a pale sign: they are grey, darker only than the face."""
+    g = np.asarray(gray, np.float32)
+    m = np.asarray(sign, bool)
+    ys, xs = np.nonzero(m)
+    strokes, ink = np.zeros_like(m), np.zeros_like(m)
+    if not ys.size:
+        return strokes, ink, face_floor
+    cs = (slice(max(ys.min() - 8, 0), ys.max() + 9), slice(max(xs.min() - 8, 0), xs.max() + 9))
+    gc, mc = g[cs], m[cs]
+    inner = nd.binary_erosion(mc, iterations=erode)
+    gw, gd = nd.gaussian_filter(gc, 1.5), nd.gaussian_filter(gc, 0.8)
+    st = inner & (gw > white)
+    fmed = float(np.median(gw[inner])) if inner.any() else 0.8
+    ik = inner & (gd < min(0.74, fmed - outline))
+    ik &= ~(nd.gaussian_filter(ik.astype(np.float32), 2.0) > 0.6)          # lines, not dark edges
+    lab, n = nd.label(ik)
+    if n:
+        ik = np.isin(lab, 1 + np.nonzero(nd.sum(ik, lab, range(1, n + 1)) >= min_px)[0])
+    face = mc & ~st & ~ik
+    lvl = float(np.clip(1 - np.median(gw[face]), face_floor, 0.6)) if face.any() else face_floor
+    strokes[cs], ink[cs] = st, ik
+    return strokes, ink, lvl
