@@ -76,6 +76,14 @@ def fit_body(b, p=ANIME, hair_top=HAIR_TOP, lower_face=LOWER_FACE):
     H = torso3 / p['torso']
     hu = head_units(hair_top, lower_face)
     out = dict(b)
+    if b.get('anime'):
+        # a pose read off an anime figure (the library's 'anime' entries): its bones and head already have the
+        # anime proportions (and its foreshortening is drawn, not measured), so the joints and the head stay
+        # where they are; the head sets H, and the body's scale and limb widths follow from H as below
+        H = float(b['head_r']) * hu
+        out['joints'] = {k: v.copy() for k, v in J.items()}
+        out['joint_z'] = dict(Z)
+        return _finish(out, H, hu, p['torso'] * H, p)
     N = {'pelvis': X['pelvis']}
 
     def put(child, parent_new, parent_old, length):
@@ -121,6 +129,10 @@ def fit_body(b, p=ANIME, hair_top=HAIR_TOP, lower_face=LOWER_FACE):
             a = n[:2] + 'foot'
             sh = (N[a] - X[a]) if a in N else np.zeros(3)
             out['feet'][n] = np.asarray(v, float) + sh
+    return _finish(out, H, hu, torso3, p)
+
+
+def _finish(out, H, hu, torso3, p):
     # the body's volumes (ribcage, pelvis) keep the library's size against the torso; the limbs are thickened
     # to the measured forearm width (sketch.LIMB_R's forearm is 0.185 of the body radius at its middle)
     out['body_r'] = 0.2 * torso3

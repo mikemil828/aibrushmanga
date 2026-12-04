@@ -125,3 +125,79 @@ def hem_band(hem, shift):
     P = resample(hem, 2.0) + np.asarray(shift, float)
     k = max(1, len(P) // 30)
     return [tuple(p) for p in P[k:-k]]
+
+
+# The sailor collar as two key shapes, in BR from the neck joint (x along the shoulder line toward the page's right,
+# y down across it): the front view, and a three-quarter view turned TURN_KEY toward the page's right (traced from
+# the smiling-girl reference). sailor_collar() blends between them by how far the body is turned, and mirrors for
+# turns the other way. Lapel points: back of the neck, outer edge at the shoulder, outer edge lower, near the V, the
+# V, inner edge low, inner edge at the neck.
+TURN_KEY = 0.45
+COLLAR_KEYS = {
+    0.0: {'near': [(-0.45, -0.2), (-1.25, 0.15), (-1.15, 0.42), (-0.2, 1.28), (0.0, 1.36), (-0.04, 0.95), (-0.42, 0.27)],
+          'far': [(0.45, -0.2), (1.25, 0.15), (1.15, 0.42), (0.2, 1.28), (0.0, 1.36), (0.04, 0.95), (0.42, 0.27)],
+          'knot': ((0.0, 1.34), (0.28, 0.18)),
+          'tails': ((-0.22, 1.6, 0.3), (0.26, 1.55, 0.3))},
+    TURN_KEY: {'near': [(-0.38, -0.22), (-1.42, 0.15), (-1.25, 0.4), (0.41, 1.3), (0.78, 1.36), (0.76, 0.97), (0.05, 0.28)],
+               'far': [(0.23, -0.04), (0.96, 0.26), (1.17, 0.59), (1.02, 0.94), (0.78, 1.36), (0.68, 0.97), (0.53, 0.35)],
+               'knot': ((1.0, 1.32), (0.3, 0.2)),
+               'tails': ((0.03, 1.55, 0.32), (0.95, 1.4, 0.45))},
+}
+LAPEL_EDGE = (1, 3)          # the lapel's outer edge (indices into a lapel): the stripes run along it
+
+
+def sailor_collar(s_left, s_right, neck, BR, turn=0.0, tails=None, stripes=(0.072, 0.144)):
+    """A sailor collar with its scarf, as polygons and lines on the page: a template laid on the shoulder line,
+    the same shapes for any pose, blended between a front and a three-quarter key by how far the body is turned.
+
+    s_left, s_right -- the shoulder joints on the page's left and right; neck -- the neck joint; BR -- the body's
+    scale (proportions.fit_body's body_r).
+    turn  -- 0 = front; 0.45 = the three-quarter key (the page's right side turned away); negative turns the
+             other way (mirrored); up to about 0.6 it extrapolates.
+    tails -- ((end x off the knot, length, width), ...) in BR to override the blended scarf tails (they swing).
+
+    Returns {'collar': [near lapel, far lapel, band behind the neck], 'stripes': [line, ...] (white lines along
+    the outer edges), 'knot': poly, 'tails': [poly, ...], 'folds': [line, ...] (a white fold down each tail),
+    'v': (x, y)}. Fill the collar and scarf black, the stripes and folds white, and keep the neck in front of the
+    band behind it."""
+    sl, sr, N = (np.asarray(v, float) for v in (s_left, s_right, neck))
+    ex = (sr - sl) / np.linalg.norm(sr - sl)
+    ey = np.array([-ex[1], ex[0]])
+    if ey[1] < 0:
+        ey = -ey
+    a = float(np.clip(abs(turn) / TURN_KEY, 0, 1.35))
+    F, Q = COLLAR_KEYS[0.0], COLLAR_KEYS[TURN_KEY]
+    sg = 1.0 if turn >= 0 else -1.0
+
+    def mix(f, q):
+        return np.asarray(f, float) + a * (np.asarray(q, float) - np.asarray(f, float))
+
+    def page(P):
+        P = np.atleast_2d(np.asarray(P, float)) * [sg, 1]
+        return [tuple(map(float, N + (ex * x + ey * y) * BR)) for x, y in P]
+
+    near, far = mix(F['near'], Q['near']), mix(F['far'], Q['far'])
+    back = np.array([near[0], (near[0] + far[0]) / 2 + [0, -0.06], far[0], far[-1], near[-1]])
+    out = {'collar': [page(near), page(far), page(back)], 'stripes': [], 'v': page(near[4])[0]}
+    i, j = LAPEL_EDGE
+    for lap in (near, far):
+        p0, p1 = lap[i], lap[j]
+        u = (p1 - p0) / np.linalg.norm(p1 - p0)
+        n = np.array([-u[1], u[0]])
+        if n @ (lap.mean(0) - p0) < 0:
+            n = -n
+        for off in stripes:
+            out['stripes'].append(page([p0 + n * off - u * 0.05, p1 + n * off]))
+    kc, kr = mix(F['knot'][0], Q['knot'][0]), mix(F['knot'][1], Q['knot'][1])
+    ang = np.linspace(0, 2 * np.pi, 14, endpoint=False)
+    out['knot'] = page([kc + kr * [np.cos(t) * (1 + 0.15 * np.sin(t)), np.sin(t)] for t in ang])
+    out['tails'], out['folds'] = [], []
+    T_ = tails if tails is not None else [tuple(mix(f, q)) for f, q in zip(F['tails'], Q['tails'])]
+    for dx, ln, w in T_:
+        T = kc + np.array([dx * 0.2, kr[1] * 0.6])
+        E = kc + np.array([dx, kr[1] * 0.6 + ln])
+        u = (E - T) / np.linalg.norm(E - T)
+        n = np.array([-u[1], u[0]])
+        out['tails'].append(page([T - n * w * 0.4, E - n * w * 0.5, E + n * w * 0.5 - u * w * 1.2, T + n * w * 0.4]))
+        out['folds'].append(page([T + u * ln * 0.15 + n * w * 0.05, T + u * ln * 0.8 - n * w * 0.05]))
+    return out
