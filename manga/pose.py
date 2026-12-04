@@ -469,7 +469,7 @@ def head_pose(name, mirror=False):
 
 
 def body_poses():
-    """Names of the poses in the body pose library (manga/pose_library/bodies.json): 53 whole-body poses read
+    """Names of the poses in the body pose library (manga/pose_library/bodies.json): 54 whole-body poses read
     from reference photos (standing from five sides, walking, running, jumping, sitting, kneeling, lying,
     fighting and sword poses, reaching and carrying, body language, high and low cameras). See
     manga/examples/pose_library/bodies.png for what each looks like."""
