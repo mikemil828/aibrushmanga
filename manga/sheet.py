@@ -475,8 +475,8 @@ def _raster_capsules(xy, r, s, need_su=False):
     return cov, x0, y0, S, U
 
 
-_BATCH = 1 << 20          # pixels x segments rasterized in one numpy pass
-_SMALL = 1024             # boxes (px) past this are drawn one at a time: the numpy calls no longer dominate
+_BATCH = 1 << 16          # padded pixels (boxes x segments) rasterized in one numpy pass
+_SMALL = 1024             # a box (px) past this is drawn on its own: the numpy calls no longer dominate
 
 
 def _raster_capsules_batched(cov, xy, r, x0, y0):
@@ -499,15 +499,16 @@ def _raster_capsules_batched(cov, xy, r, x0, y0):
     flat = cov.reshape(-1)
     i = 0
     while i < len(segs):
-        # grow the batch while padding every box to the largest wastes at most half the work
+        # grow the batch of small boxes while padding every box to the largest wastes at most half the work
         k = segs[i]
         mw, mh, own = bw[k], bh[k], bw[k] * bh[k]
         j = i + 1
-        while j < len(segs) and own <= _SMALL:
+        while j < len(segs) and mw * mh <= _SMALL:
             k = segs[j]
             nw, nh = max(mw, bw[k]), max(mh, bh[k])
             n = j - i + 1
-            if nw * nh * n > max(2 * (own + bw[k] * bh[k]), 64 * n) or nw * nh * n > _BATCH:
+            if (bw[k] * bh[k] > _SMALL or nw * nh * n > max(2 * (own + bw[k] * bh[k]), 64 * n)
+                    or nw * nh * n > _BATCH):
                 break
             mw, mh, own = nw, nh, own + bw[k] * bh[k]
             j += 1

@@ -19,7 +19,6 @@ def pytest_collection_modifyitems(config, items):
 
 @pytest.fixture(autouse=True)
 def shipped_settings():
-    """Every test runs on the shipped defaults, whatever settings.local.toml or MANGA_SETTINGS hold."""
-    settings.load(argv=False, user=False)
-    yield
+    """Every test runs on the shipped defaults, whatever settings.local.toml or MANGA_SETTINGS hold. (Loaded before
+    each test only: whatever a test changes is replaced before the next one.)"""
     settings.load(argv=False, user=False)

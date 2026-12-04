@@ -11,14 +11,12 @@ def catmull(pts, per=12):
         t = np.linspace(0, 1, max(per, 2))[:, None]
         return P[0] + (P[1] - P[0]) * t
     P = np.vstack([2 * P[0] - P[1], P, 2 * P[-1] - P[-2]])
-    t = np.linspace(0, 1, per, endpoint=False)[:, None]
-    out = []
-    for i in range(1, len(P) - 2):
-        p0, p1, p2, p3 = P[i - 1], P[i], P[i + 1], P[i + 2]
-        out.append(0.5 * (2 * p1 + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t ** 2
-                          + (-p0 + 3 * p1 - 3 * p2 + p3) * t ** 3))
-    out.append(P[-2][None])
-    return np.vstack(out)
+    t = np.linspace(0, 1, per, endpoint=False)[None, :, None]
+    # every span at once (span, t, column); the same arithmetic as one span at a time
+    p0, p1, p2, p3 = (P[k:len(P) - 3 + k, None, :] for k in range(4))
+    out = 0.5 * (2 * p1 + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t ** 2
+                 + (-p0 + 3 * p1 - 3 * p2 + p3) * t ** 3)
+    return np.vstack([out.reshape(-1, P.shape[1]), P[-2][None]])
 
 
 def arclen(P):
