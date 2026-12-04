@@ -105,6 +105,8 @@ def check(tol=0.002, out='gallery-diff'):
         if not ok:
             bad.append(name)
             os.makedirs(out, exist_ok=True)
+            if old.size != now.size:
+                old = old.resize(now.size)      # a baseline of another size: compare on the new size
             a = np.asarray(old, np.float32); b = np.asarray(now, np.float32)
             dd = (255 - np.abs(a - b)).astype(np.uint8)
             s = Image.new('L', (3 * SIZE[0] + 20, SIZE[1]), 255)

@@ -10,6 +10,7 @@ tone levels up to the page, lay tone from a reference-sized level map, and fill 
     sh.fill(fr.poly(HAT))                            # a hand-placed polygon (reference px), smoothed
 """
 import numpy as np
+from scipy import ndimage as nd
 from PIL import Image, ImageDraw
 
 from . import geom
@@ -59,13 +60,26 @@ class Frame:
                                                                      Image.BILINEAR)
         out = np.zeros((self.H, self.W), np.float32)
         x0, y0 = int(round(self.ox)), int(round(self.oy))
-        h, w = min(im.height, self.H - y0), min(im.width, self.W - x0)
-        out[y0:y0 + h, x0:x0 + w] = np.asarray(im)[:h, :w]
+        dx0, dy0 = max(x0, 0), max(y0, 0)                    # clip to the page: a negative origin must not wrap
+        dx1, dy1 = min(x0 + im.width, self.W), min(y0 + im.height, self.H)
+        if dx1 > dx0 and dy1 > dy0:
+            out[dy0:dy1, dx0:dx1] = np.asarray(im)[dy0 - y0:dy1 - y0, dx0 - x0:dx1 - x0]
         return out
 
-    def upm(self, m):
-        """A reference-sized bool mask scaled onto the page."""
-        return self.up(np.asarray(m, np.float32)) > 0.5
+    def upm(self, m, soft=0.0):
+        """A reference-sized bool mask scaled onto the page. `soft` (ref px) rounds the mask's edge first, so a
+        ragged or stair-stepped reference edge does not come out as visible steps once enlarged."""
+        a = np.asarray(m, np.float32)
+        if soft > 0:
+            a = nd.gaussian_filter(a, soft)
+        return self.up(a) > 0.5
+
+    def cov(self, m, soft=0.8):
+        """A reference-sized bool mask as page coverage (0..1) with a smooth, anti-aliased edge about one page px
+        wide: for `Sheet.fill`, so a black or white shape's contour is not jagged."""
+        a = nd.gaussian_filter(np.asarray(m, np.float32), max(soft, 0.3))
+        g = max(soft, 0.3) * self.s * 2.5
+        return np.clip((self.up(a) - 0.5) * g + 0.5, 0.0, 1.0)
 
     def lay(self, sh, mask, level, kind='dot', angle=45.0, lpi=None):
         """Tone over a reference mask; level is a number or a reference-sized array.

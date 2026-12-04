@@ -148,7 +148,7 @@ def simplify(P, tol=1.0):
 def visible_runs(pts, visible, step=3.0, min_len=0.0):
     """Split a polyline into the runs that lie on `visible` (a bool mask, page px), resampled every `step` px.
 
-    Each run is a list of (x, y); runs shorter than `min_len` px end to end (stubs) are dropped. Use it for any
+    Each run is a list of (x, y); runs shorter than `min_len` px along their length (stubs; a closed loop counts by its length) are dropped. Use it for any
     line that may pass behind something or off a shape's edge: a strand that leaves the hair, an edge that
     crosses the body's outline. Joining across the gap would draw a stray bridge; a stub reads as a dirt mark.
     """
@@ -160,7 +160,7 @@ def visible_runs(pts, visible, step=3.0, min_len=0.0):
     Q = resample(P, step)[0] if arclen(P)[-1] > step else P
     xi = np.clip(np.round(Q[:, 0]).astype(int), 0, W - 1)
     yi = np.clip(np.round(Q[:, 1]).astype(int), 0, H - 1)
-    on = m[yi, xi]
+    on = m[yi, xi] & (Q[:, 0] > -0.5) & (Q[:, 0] < W - 0.5) & (Q[:, 1] > -0.5) & (Q[:, 1] < H - 0.5)  # off the page is not visible
     runs, cur = [], []
     for q, v in zip(Q, on):
         if v:
@@ -169,4 +169,4 @@ def visible_runs(pts, visible, step=3.0, min_len=0.0):
             runs.append(cur)
             cur = []
     runs.append(cur)
-    return [r for r in runs if len(r) > 1 and np.hypot(r[-1][0] - r[0][0], r[-1][1] - r[0][1]) >= min_len]
+    return [r for r in runs if len(r) > 1 and arclen(np.asarray(r))[-1] >= min_len]

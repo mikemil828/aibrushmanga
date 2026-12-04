@@ -73,6 +73,36 @@ All in `manga/examples/`, each with its own README:
 Every pull request merged into `main` gets a GitHub release (patch bump by default; label a PR `release:minor`,
 `release:major` or `release:skip` to change that). See [Releases](https://github.com/mikemil828/aibrushmanga/releases).
 
+- **Body pose library.** 52 whole-body poses (standing from five sides, walking, running, jumping, sitting,
+  kneeling, lying, fighting and sword poses, carrying, body language, high and low cameras) read from Krea 2 reference
+  photos by DWPose and MediaPipe into `manga/pose_library/bodies.json`, with depth and the head's angle;
+  `sketch.body(sh, pose.body_pose('run_side', at=(500, 700), torso=180))` draws it as a turning mannequin (ribcage
+  and pelvis that face the way the body does, tubes for limbs, wedge feet, nearer parts covering farther ones,
+  the head included in that order); `sketch.figure(..., depth=, feet=)` and `sketch.head` do the parts. See `manga/examples/pose_library/bodies.png`. `pose.detect_body` reads
+  a body from any photo.
+- **Generated references.** 38 colour + manga reference pairs made with ComfyUI (Krea 2 photo, then a manga img2img pass that
+  lines up with it): leaves, canopy, rocks, far signs, a taxi from three angles, soft cloth, poles, signals, crossings, wet
+  road, left hands and new hand poses, and the far side of the head. Kept in the project files under `manga/references/`;
+  `manga/REFERENCES-WANTED.md` lists what arrived.
+- **Body pose library and 3D figure (#21, v0.1.15).** 52 whole-body poses from Krea references in
+  `manga/pose_library/bodies.json` (`pose.body_pose`, `detect_body`), hand-marked joints for the three poses the
+  generator would not make, and a 3D mannequin: `sketch.figure` with turning ribcage and pelvis, tapered tube limbs
+  and depth order, plus `sketch.body` with the head overlapped.
+- **Generated references (#20, v0.1.14).** 38 colour and manga reference pairs (foliage, rocks, far signs, a car,
+  cloth, city parts, hands, the far side of the head) in `manga/references/`; `REFERENCES-WANTED.md` moved them to
+  "Got it".
+- **Hand pose library.** 24 right-hand poses (relaxed views, fists, pointing, peace, OK, thumbs up, holding a pencil,
+  phone, cup or sword...) read from reference photos into `manga/pose_library/hands.json`; `pose.hand_pose('thumbs_up',
+  centre, size)` feeds `sketch.hand` directly. See `manga/examples/pose_library/library.png`.
+- **Head pose library.** 21 head angles (front to profile, looking down and up, leaning, seen from above and below)
+  read from reference photos into `manga/pose_library/heads.json`; `sketch.head(sh, c, r,
+  **pose.head_pose('three_quarter_down')['head'])`. See `manga/examples/pose_library/heads.png`. `sketch.head` now
+  nods up to 60 degrees (`nod` -2..2; heads up to 30 degrees draw exactly as before).
+- **Hair, head angles and hands (#16).** Michael's hair, head-angle and hand references in
+  `manga/references/`; `manga.hair` (hair as flow: stipple steps, strands, white slivers); two new examples,
+  `head_angles` (six angles of one girl) and `hand_poses` (six hands). `manga.pose` (hand joints and head angles
+  from a picture, marked points or DWPose JSON), `sketch.hand` and `manga.hand` (hand construction and ink), and
+  `examples/pose_construction` (one hand bent into new poses, heads read back as angles).
 - **Review and rules tooling.** `python -m manga.review` (one command per review round, numbered folders),
   `checks.outline_check` and `checks.moire_check`, `manga.strokes` (stroke count against a hand), `manga.manner`
   (`tools.manner`: measure a sample's line width, stroke length, direction and grey levels), `manga.flat` (a few flat
@@ -89,6 +119,7 @@ Every pull request merged into `main` gets a GitHub release (patch bump by defau
 - **Lettering fonts (#14).** Ten lettering roles (`face=` in `effects.caption`: dialogue, caption, shout, sfx,
   sfx_outline, sfx_heavy, japanese, japanese_serif, note, note_light) backed by OFL fonts; Japanese text falls back
   to a kana-capable face automatically.
+- **v0.1.6, 2026-11-29, README (#11).** The README leads with the manga fork, its features and these updates.
 - **v0.1.7, 2026-11-30, canopy, rocks and checks (#12).** `nature.canopy` and `nature.rock` (faceted planes),
   `manga.checks` (black/white share against the reference, bare tone cuts), `manga/REFERENCES-WANTED.md`, the
   published-manga look as the house style (`[look] style = "cel"` brings the old look back), forest round 11.
@@ -106,7 +137,9 @@ Every pull request merged into `main` gets a GitHub release (patch bump by defau
 - **2026-11-27, drawing films (#4).** `python -m manga.animate` turns a journal into an MP4 or GIF.
 - **2026-11-27, the manga engine (#1).** Pens, tone, hatching, effects, panels, journal replay and the pool page.
 
-In progress: a neon city street panel and a `manga.city` module (ruled buildings, neon glow, stars, rain) in #10.
+
+Not merged yet: a neon city street panel with `manga.city` (ruled buildings, neon glow, stars, rain) in #10, and a
+night samurai duel panel in #18.
 
 What it can't do yet (real photos, curved hatching spacing, vertical lettering, moiré checks) is listed at the
 end of `manga/README.md`.
@@ -163,4 +196,4 @@ If aibrush was useful, a few satoshi go here:
 ```
 bc1qppqdavfnkffmdrsq9nypsa2w57jmmeeurv7xew
 ```
-**Version:** `c9444a3` (2026-11-28). The engine is under active round-the-clock development: it is updated and improved every day.
+**Version:** `a7618e5` (2026-11-28). The engine is under active round-the-clock development: it is updated and improved every day.

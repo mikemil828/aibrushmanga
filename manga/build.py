@@ -18,6 +18,7 @@ import sys
 import time
 
 
+_IMG = ('.png', '.jpg', '.jpeg', '.gif', '.mp4')
 _SKIP = ('.jsonl', '.d', '.new', '.old', '.pyc', '.key')
 
 
@@ -29,11 +30,18 @@ def inputs_hash(script, outputs=()):
     here = os.path.dirname(os.path.abspath(script))
     h = hashlib.sha256()
     skip_names = set(outputs) | {'panel.png', 'panel_print.png'}
-    paths = [os.path.join(root, f) for f in sorted(os.listdir(root)) if f.endswith(('.py', '.toml'))]
+    paths = []
+    for dp, dn, fn in os.walk(root):
+        dn[:] = sorted(d for d in dn if d not in ('__pycache__', 'tests', 'examples', 'references'))
+        paths += [os.path.join(dp, f) for f in sorted(fn) if f.endswith(('.py', '.toml'))]
+    script_abs = os.path.abspath(script)
     for dp, dn, fn in os.walk(here):
         dn[:] = sorted(d for d in dn if d not in ('review', '__pycache__') and not d.endswith('.d'))
         for f in sorted(fn):
-            if f in skip_names or f.endswith(_SKIP) or f.startswith('panel'):
+            if os.path.join(dp, f) == script_abs:
+                paths.append(script_abs)          # the script itself always counts, whatever it is called
+                continue
+            if f in skip_names or f.endswith(_SKIP) or (f.startswith('panel') and f.endswith(_IMG)):
                 continue
             paths.append(os.path.join(dp, f))
     for p in paths:
@@ -52,10 +60,21 @@ def build(script, journal='page.jsonl', scale=None, dpi=None, fit=None, out='pan
     final = os.path.join(here, journal)
     stamp = final + '.key'
     key = inputs_hash(script, (journal, out)) if cached else None
-    if cached and os.path.exists(stamp) and open(stamp).read() == key and os.path.isdir(final + '.d') \
-            and (scale is None and dpi is None or os.path.exists(os.path.join(here, out))):
-        print('nothing changed since the last build (engine, script, data): drawing and print reused')
-        return os.path.join(here, out) if (scale is not None or dpi is not None) else None
+    want_print = scale is not None or dpi is not None
+    pstamp = final + '.print.key'
+    pkey = hashlib.sha256(repr((key, scale, dpi, fit, out)).encode()).hexdigest() if cached else None
+
+    def _read(p):
+        try:
+            with open(p) as f:
+                return f.read()
+        except OSError:
+            return None
+
+    if cached and _read(stamp) == key and os.path.isdir(final + '.d') \
+            and (not want_print or (_read(pstamp) == pkey and os.path.exists(os.path.join(here, out)))):
+        print('nothing changed since the last build (engine, script, data, print settings): drawing and print reused')
+        return os.path.join(here, out) if want_print else None
     tmp = final + '.new'
     shutil.rmtree(tmp + '.d', ignore_errors=True)
     t0 = time.time()
@@ -73,7 +92,10 @@ def build(script, journal='page.jsonl', scale=None, dpi=None, fit=None, out='pan
     os.replace(tmp, final)
     shutil.rmtree(old + '.d', ignore_errors=True)
     if cached:
-        open(stamp, 'w').write(key)
+        with open(stamp, 'w') as f:
+            f.write(key)
+        if os.path.exists(pstamp):
+            os.remove(pstamp)                  # the old print belongs to the old drawing
     print(f'drawing built, journal {journal} swapped in ({time.time() - t0:.0f}s)')
     if scale is None and dpi is None:
         return None
@@ -87,6 +109,9 @@ def build(script, journal='page.jsonl', scale=None, dpi=None, fit=None, out='pan
     r = subprocess.run(cmd, env=env)
     if r.returncode != 0:
         raise SystemExit('the print replay failed')
+    if cached:
+        with open(pstamp, 'w') as f:
+            f.write(pkey)
     return os.path.join(here, out)
 
 
