@@ -1,4 +1,4 @@
-"""Screentone: dot, line and noise screens laid over a mask, as if cut from a tone sheet with a knife.
+"""Screentone: dot, line, noise and stipple screens laid over a mask, as if cut from a tone sheet with a knife.
 
 A tone sheet has a fixed grid. Two calls with the same lpi/angle/phase line up exactly, like one sheet of
 tone cut into pieces. `level` (0-1) is the printed ink fraction: 0.1 = light 10 % dots, 0.5 = checkerboard,
@@ -125,8 +125,10 @@ def tone(sheet, mask=None, level=0.3, lpi=42.0, angle=45.0, kind='dot', phase=(0
 
     level -- a number, or an array at base resolution (a gradient or a tone map); a tuple (lo, hi, (x0, y0),
              (x1, y1)) makes a linear gradient from lo at the first point to hi at the second.
-    kind  -- 'dot', 'line' or 'noise'. For 'line', angle is the direction the lines step across:
-             angle=90 gives horizontal lines (still water), angle=0 vertical ones.
+    kind  -- 'dot', 'line', 'noise' or 'stipple'. For 'line', angle is the direction the lines step across:
+             angle=90 gives horizontal lines (still water), angle=0 vertical ones. 'stipple' is pen stipple:
+             round dots spread evenly but without a grid (blue noise); grain_mm is then the dot spacing
+             (0.25-0.35 mm reads like hand stipple; the 0.12 default is taken as 0.3).
     mode  -- 'ink' lays the tone; 'white' scrapes tone and ink away (tone scratching for highlights).
     soft_mm -- 0 = a hard edge, cut with a knife. Above 0 the tone fades out toward the mask's edge over this
              many mm (a soft shadow, like gradation tone).
@@ -183,6 +185,10 @@ def _tone(sheet, mask, level, lpi, angle, kind, phase, mode, seed, grain_mm, sof
         lv = lv * _edge_fade(m[y0:y1, x0:x1], soft_mm * sheet.ppm)
     if kind == 'noise':
         cov = _noise_region(sheet, lv, grain_mm, seed, y0, y1, x0, x1)
+    elif kind == 'stipple':
+        cov = _stipple_region(sheet, lv, 0.3 if grain_mm == 0.12 else grain_mm, seed, y0, y1, x0, x1)
+        if getattr(sheet, 'snap_screens', False):
+            cov = (cov >= 0.5).astype(np.float32)
     else:
         cov = screen(lv, shape, sheet.ppm, lpi, angle, kind, phase, origin=(x0 / sheet.k, y0 / sheet.k), k=sheet.k,
                      snap=getattr(sheet, 'snap_screens', False))
@@ -211,3 +217,105 @@ def _noise_region(sheet, lv, grain_mm, seed, y0, y1, x0, x1):
     xx = (np.arange(x0, x1) / gpx).astype(int) - gx0
     r = r[np.clip(yy, 0, r.shape[0] - 1)][:, np.clip(xx, 0, r.shape[1] - 1)]
     return (r < lv).astype(np.float32)
+
+
+# ------------------------------------------------------------------ stipple
+_BLUE = {}
+
+
+def blue_noise(n=32, sigma=1.5):
+    """An n x n rank matrix (0..1) whose first k points of any count are spread evenly (void and cluster).
+
+    Each next point goes where the points so far are thinnest (lowest Gaussian energy, wrapping round the tile),
+    so any level picks an even subset: no clumps and no holes, unlike white noise."""
+    if (n, sigma) in _BLUE:
+        return _BLUE[(n, sigma)]
+    from scipy import ndimage as nd
+    rng = np.random.default_rng(12345)
+    on = np.zeros((n, n), bool)
+    rank = np.zeros((n, n), np.float32)
+    energy = rng.random((n, n)) * 1e-6
+    for i in range(n * n):
+        e = np.where(on, np.inf, energy)
+        y, x = np.unravel_index(int(np.argmin(e)), e.shape)
+        on[y, x] = True
+        rank[y, x] = (i + 0.5) / (n * n)
+        imp = np.zeros((n, n)); imp[y, x] = 1.0
+        energy = energy + nd.gaussian_filter(imp, sigma, mode='wrap')
+    _BLUE[(n, sigma)] = rank
+    return rank
+
+
+def _hash01(a, b, salt):
+    h = (a * 73856093) ^ (b * 19349663) ^ (salt * 83492791)
+    h = (h ^ (h >> 13)) * 1274126177
+    return ((h ^ (h >> 16)) & 0xFFFFFF) / float(0x1000000)
+
+
+_STIP_CAL = {}
+
+
+def _stipple_dots(t, s, r0):
+    """Dot fraction and radius for a stipple parameter t: up to 1 the dots switch on, past 1 they grow."""
+    t = np.asarray(t, np.float32)
+    p = np.clip(t, 0, 1)
+    rad = np.where(t > 1, r0 + (t - 1) * (0.78 * s - r0), r0)
+    return p, rad
+
+
+def _stipple_render(t, y0, y1, x0, x1, s, r0, seed):
+    B = blue_noise()
+    nb = B.shape[0]
+    tf = np.broadcast_to(np.asarray(t, np.float32), (y1 - y0, x1 - x0))
+    Y, X = np.mgrid[y0:y1, x0:x1].astype(np.float32) + 0.5
+    ci0, cj0 = int(np.floor(y0 / s)) - 1, int(np.floor(x0 / s)) - 1
+    ci1, cj1 = int(np.floor(y1 / s)) + 2, int(np.floor(x1 / s)) + 2
+    I, J = np.mgrid[ci0:ci1, cj0:cj1]
+    salt = int(seed) + 7
+    jy = (_hash01(I, J, salt) - 0.5) * 0.55
+    jx = (_hash01(J, I, salt + 1) - 0.5) * 0.55
+    py, px = (I + 0.5 + jy) * s, (J + 0.5 + jx) * s
+    rank = B[(I + seed * 7) % nb, (J + seed * 13) % nb]
+    yy = np.clip((py - y0).astype(int), 0, y1 - y0 - 1)
+    xx = np.clip((px - x0).astype(int), 0, x1 - x0 - 1)
+    T = tf[yy, xx]
+    p, rad = _stipple_dots(T, s, r0)
+    on = (rank < p) & (T > 0.003)
+    rad = np.where(on, rad, 0.0)
+    cov = np.zeros((y1 - y0, x1 - x0), np.float32)
+    gi = np.floor(Y / s).astype(int) - ci0
+    gj = np.floor(X / s).astype(int) - cj0
+    reach = 1 + int(np.ceil(rad.max() / s)) if rad.size else 1
+    for di in range(-reach, reach + 1):
+        for dj in range(-reach, reach + 1):
+            a, b = np.clip(gi + di, 0, I.shape[0] - 1), np.clip(gj + dj, 0, I.shape[1] - 1)
+            d = np.hypot(Y - py[a, b], X - px[a, b])
+            cov = np.maximum(cov, np.clip(rad[a, b] - d + 0.5, 0, 1))
+    return cov
+
+
+def _stipple_calibration(s, r0):
+    """Coverage as a function of the stipple parameter, measured once per dot spacing (in px, rounded)."""
+    key = round(float(s), 2)
+    if key not in _STIP_CAL:
+        ts = np.linspace(0, 2, 41, dtype=np.float32)
+        n = int(max(8 * 32 * s / 8, 96))
+        cov = [float(_stipple_render(t, 0, n, 0, n, s, r0, 0).mean()) if t > 0 else 0.0 for t in ts]
+        cov = np.maximum.accumulate(np.array(cov, np.float32))
+        _STIP_CAL[key] = (ts, cov)
+    return _STIP_CAL[key]
+
+
+def _stipple_region(sheet, lv, spacing_mm, seed, y0, y1, x0, x1):
+    """Pen stipple: one possible dot per cell of a jittered lattice fixed in mm on the sheet (so replay at any scale
+    puts the same dots in the same places). Up to a middle level, dots of one size switch on in blue-noise order
+    (evenly spread at every level); past it every dot is on and they grow until they merge. The level is turned
+    into that switch-on/grow parameter through a coverage curve measured once per spacing."""
+    s = spacing_mm * sheet.ppm
+    r0 = 0.36 * s
+    ts, cov = _stipple_calibration(s, r0)
+    lvf = np.asarray(lv, np.float32)
+    t = np.interp(lvf, cov, ts).astype(np.float32)
+    out = _stipple_render(t, y0, y1, x0, x1, s, r0, seed)
+    out = np.where(np.broadcast_to(lvf, out.shape) >= 0.997, 1.0, out)
+    return out.astype(np.float32)

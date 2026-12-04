@@ -48,3 +48,4 @@ manga/examples/pencil_sketch/angles.jsonl
 manga/settings.local.toml
 *.jsonl.new
 *.jsonl.new.d/
+.manga-cache/

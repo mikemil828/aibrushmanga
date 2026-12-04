@@ -3,12 +3,14 @@
     python -m manga.quick examples/forest_path/panel.py --ref-box 700 800 1250 1080 --out try.png
     python -m manga.quick panel.py --box 1080 1230 1870 1630 --zoom 2 --out try.png --old panel.png --ref ref.png
     python -m manga.quick panel.py --box 1080 1230 1870 1630 --paste panel.png     # edit the panel in place
+    python -m manga.quick panel.py --ref-box 860 640 1260 960 --fast --out try.png    # quicker, near-exact
 
 The script must define draw(sh) and W, H; FR (its Frame) for --ref-box and --ref. The area comes out exactly as
 the full drawing has it (see tools.quick), in a fraction of the time. With --old (the current panel) and --ref
 (the reference), the output is old | new | reference side by side (tools.trio), the review sheet for one fix.
 With --paste PANEL the new area is pasted into that panel image (the previous one is kept as PANEL.before.png),
-so a small fix is an exact-area redraw of the panel instead of a full rebuild. The journal is not touched:
+so a small fix is an exact-area redraw of the panel instead of a full rebuild. Slow reference analysis can be
+cached on disk between runs (manga.cache); with it most of a quick run is the drawing itself. The journal is not touched:
 rebuild (manga.build --cached) before a print or a final.
 """
 import argparse
@@ -57,13 +59,16 @@ def main():
     ap.add_argument('--out')
     ap.add_argument('--paste', help='paste the new area into this panel image (a backup .before.png is kept)')
     ap.add_argument('--zoom', type=int, default=1)
+    ap.add_argument('--fast', action='store_true',
+                    help='scale reference arrays up for the area alone: faster, near-exact (see tools.fragment)')
+    ap.add_argument('--seed', type=int, help="the sheet's seed (default: the script's SEED, else 7)")
     ap.add_argument('--old', help='the current panel image: output becomes old | new | reference')
     ap.add_argument('--ref', help='the reference image (with --old)')
     a = ap.parse_args()
     box = tuple(int(round(v)) for v in a.box) if a.box else None
     if not (a.out or a.paste):
         ap.error('give --out or --paste')
-    new = tools.quick(a.script, box=box, ref_box=a.ref_box, zoom=a.zoom)
+    new = tools.quick(a.script, box=box, ref_box=a.ref_box, zoom=a.zoom, seed=a.seed, fast=a.fast)
     if a.paste:
         paste(a.script, a.paste, new, box, a.ref_box, a.zoom)
         if not a.out:

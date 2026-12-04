@@ -9,12 +9,31 @@ tone levels up to the page, lay tone from a reference-sized level map, and fill 
     sh.stroke(fr.pts([(612, 688), (640, 704)]))      # reference coordinates -> page
     sh.fill(fr.poly(HAT))                            # a hand-placed polygon (reference px), smoothed
 """
+import contextlib
+
 import numpy as np
 from scipy import ndimage as nd
 from PIL import Image, ImageDraw
 
 from . import geom
 from .tone import tone
+
+
+_WINDOW = None        # page box (x0, y0, x1, y1) that up() needs to fill, or None for the whole page
+
+
+@contextlib.contextmanager
+def window(box, margin=64):
+    """While drawing only one area (tools.fragment), let every Frame scale reference arrays up for that area alone
+    (plus `margin` page px, so contours traced from them close the same way) instead of the whole page. Outside
+    it, up() returns zeros: draw nothing there that you keep."""
+    global _WINDOW
+    old = _WINDOW
+    _WINDOW = None if box is None else (box[0] - margin, box[1] - margin, box[2] + margin, box[3] + margin)
+    try:
+        yield
+    finally:
+        _WINDOW = old
 
 
 class Frame:
@@ -55,15 +74,23 @@ class Frame:
 
     # ---- rasters
     def up(self, a):
-        """A reference-sized float array scaled onto the page (zeros outside the frame)."""
-        im = Image.fromarray(np.asarray(a, np.float32), 'F').resize((round(self.RW * self.s), round(self.RH * self.s)),
-                                                                     Image.BILINEAR)
+        """A reference-sized float array scaled onto the page (zeros outside the frame). Inside frame.window(box)
+        only that area is scaled (the same values, a fraction of the time)."""
+        src = Image.fromarray(np.asarray(a, np.float32), 'F')
+        sw, sh_ = round(self.RW * self.s), round(self.RH * self.s)
         out = np.zeros((self.H, self.W), np.float32)
         x0, y0 = int(round(self.ox)), int(round(self.oy))
         dx0, dy0 = max(x0, 0), max(y0, 0)                    # clip to the page: a negative origin must not wrap
-        dx1, dy1 = min(x0 + im.width, self.W), min(y0 + im.height, self.H)
+        dx1, dy1 = min(x0 + sw, self.W), min(y0 + sh_, self.H)
+        if _WINDOW is not None:
+            dx0, dy0 = max(dx0, int(_WINDOW[0])), max(dy0, int(_WINDOW[1]))
+            dx1, dy1 = min(dx1, int(_WINDOW[2])), min(dy1, int(_WINDOW[3]))
         if dx1 > dx0 and dy1 > dy0:
-            out[dy0:dy1, dx0:dx1] = np.asarray(im)[dy0 - y0:dy1 - y0, dx0 - x0:dx1 - x0]
+            # the resized image's pixels dx0-x0 .. dx1-x0 come from this box of the source (resize samples the same
+            # points it would for the whole image, so the values match)
+            kx, ky = src.width / sw, src.height / sh_
+            box = ((dx0 - x0) * kx, (dy0 - y0) * ky, (dx1 - x0) * kx, (dy1 - y0) * ky)
+            out[dy0:dy1, dx0:dx1] = np.asarray(src.resize((dx1 - dx0, dy1 - dy0), Image.BILINEAR, box=box))
         return out
 
     def upm(self, m, soft=0.0):
@@ -81,12 +108,14 @@ class Frame:
         g = max(soft, 0.3) * self.s * 2.5
         return np.clip((self.up(a) - 0.5) * g + 0.5, 0.0, 1.0)
 
-    def lay(self, sh, mask, level, kind='dot', angle=45.0, lpi=None):
+    def lay(self, sh, mask, level, kind='dot', angle=45.0, lpi=None, grain_mm=None):
         """Tone over a reference mask; level is a number or a reference-sized array.
-        For kind='line', angle=90 gives horizontal lines (still water), 0 vertical ones."""
+        For kind='line', angle=90 gives horizontal lines (still water), 0 vertical ones. For near-black
+        (0.85-0.96) use kind='stipple' (grain_mm = dot spacing, 0.2 a good default): the dot screen clogs there."""
         m = self.upm(mask)
         lv = np.where(mask, level, 0) if np.ndim(level) else np.where(mask, float(level), 0.0)
-        tone(sh, m, level=self.up(lv), lpi=lpi or self.lpi, kind=kind, angle=angle)
+        kw = {} if grain_mm is None else {'grain_mm': grain_mm}
+        tone(sh, m, level=self.up(lv), lpi=lpi or self.lpi, kind=kind, angle=angle, **kw)
 
     # ---- hand-placed shapes (reference px)
     def poly(self, pts, smooth=6):
@@ -100,9 +129,15 @@ class Frame:
 
     def disc(self, c, r):
         """Page mask of a disc, centre and radius in reference px."""
-        yy, xx = np.mgrid[:self.H, :self.W]
         cx, cy = self.P(*c)
-        return (xx - cx) ** 2 + (yy - cy) ** 2 < (r * self.s) ** 2
+        R = r * self.s
+        out = np.zeros((self.H, self.W), bool)
+        x0, x1 = max(int(cx - R) - 1, 0), min(int(cx + R) + 2, self.W)
+        y0, y1 = max(int(cy - R) - 1, 0), min(int(cy + R) + 2, self.H)
+        if x1 > x0 and y1 > y0:                  # only the disc's own box: a page-sized grid per disc was slow
+            yy, xx = np.mgrid[y0:y1, x0:x1]
+            out[y0:y1, x0:x1] = (xx - cx) ** 2 + (yy - cy) ** 2 < R ** 2
+        return out
 
     def line(self, sh, pts, per=8, **kw):
         """A stroke through reference points, smoothed through a spline when it has more than two."""
