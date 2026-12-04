@@ -98,13 +98,27 @@ BL = np.where(PAGODA, nd.gaussian_filter(Lp, 1.5) < PAGODA_BLACK, BL)
 FLECKS = os.environ.get('FLECKS', '1') == '1'
 # round 9 (Michael: the reference's fist on the white samurai's hilt had five finger rolls plus the thumb, an error
 # in the reference): redrawn by hand with four fingers in the same space (read at 6x)
-FIST_FILL = [(550, 641), (572, 646), (573, 702), (560, 706), (543, 705), (539, 690), (541, 672), (545, 655)]
-FIST_LINES = [([(549, 640), (544.5, 647), (547, 655.5)], 0.5), ([(547, 655.5), (541.5, 663.5), (545, 672)], 0.5),
-              ([(545, 672), (540, 680.5), (543, 689)], 0.5), ([(543, 689), (538.5, 697), (544, 705.5)], 0.5),
-              ([(549, 640), (562, 641.5), (573, 646)], 0.5), ([(544, 705.5), (558, 707.5), (572, 703)], 0.55),
-              ([(573, 646), (574, 675), (572.5, 703)], 0.45),
-              ([(547.5, 656), (558, 659), (567, 660.5)], 0.35), ([(545.5, 672.5), (556, 676), (566, 677)], 0.35),
-              ([(543.5, 689.5), (554, 693), (565, 694)], 0.35)]
+# round 9b (Michael: redraw the whole hand, not just the fingers): fingers, thumb, back of the hand and the hilt
+# between them, all drawn by hand in one go (read at 6x)
+FIST_FILL = [(549, 639), (566, 646), (580, 646), (593, 646), (601, 652), (603, 662), (601, 673), (603, 690),
+             (609, 701), (592, 708), (560, 707), (543, 705), (539, 690), (541, 672), (545, 655)]
+FIST_BLACK = [(572, 664), (576, 665), (581, 701), (574.5, 703)]           # the hilt between finger ends and palm
+FIST_LINES = [
+    # four fingers: knuckle bumps on the left, creases running right into the hilt
+    ([(549, 640), (544.5, 647), (547, 655.5)], 0.55), ([(547, 655.5), (541.5, 663.5), (545, 672)], 0.55),
+    ([(545, 672), (540, 680.5), (543, 689)], 0.55), ([(543, 689), (538.5, 697), (544, 705.5)], 0.55),
+    ([(547.5, 656), (559, 658.5), (570, 661)], 0.4), ([(545.5, 672.5), (557, 675.5), (571, 677)], 0.4),
+    ([(543.5, 689.5), (556, 692.5), (572, 694)], 0.4),
+    ([(549, 640), (560, 641.5), (568, 646)], 0.55),                      # the index finger's top under the guard
+    ([(544, 705.5), (558, 707.5), (574, 705)], 0.6),                    # the little finger's underside
+    # the thumb over the top, its tip to the right
+    ([(566, 648), (578, 646), (591, 646.5), (599, 650.5), (602, 657), (599.5, 664), (592, 666.5)], 0.6),
+    ([(592, 666.5), (584, 664.5), (576, 662)], 0.45),                     # the thumb's underside
+    ([(589, 650), (594, 651.5), (596, 655)], 0.3),                        # its nail
+    # the back of the hand down to the wrist
+    ([(600.5, 664), (601.5, 676), (603.5, 690), (609, 701)], 0.6),
+    ([(581, 703), (592, 707.5), (606, 706)], 0.45),                       # the heel of the palm
+]
 _fi = Image.new('L', (PW, PH), 0)
 ImageDraw.Draw(_fi).polygon([(x * S, y * S) for x, y in FIST_FILL], fill=1)
 FISTZ = np.asarray(_fi, bool)
@@ -189,7 +203,7 @@ NOSE_FILL = [(538, 484.5), (559, 484.5), (556, 491), (549, 499), (540.5, 499)]
 # turned away: the tip's underside and one small nostril, no closed outline
 NOSE_LINES = [([(538.8, 489), (539.5, 493.5), (542, 496.8), (546, 498.2), (549.5, 497)], 0.45),
               ([(536, 483), (539.5, 486.5)], 0.35)]      # the bridge's shadow edge from the brow
-NOSTRILS = [(544.5, 492.0, 1.0)]
+NOSTRILS = [(542.4, 491.4, 1.0)]   # round 9b: moved onto the reference's nostril (read at 14x)
 RAFTERS = {'right': dict(off=5.0, step=5.5, size=(1.6, 2.6))}     # the left eaves have their tile ends already
 LANTERN_EDGES = [
     ([(1098, 748), (1103, 722), (1118, 703), (1135, 700), (1150, 712), (1157, 735)], 0.45),   # the finial ball
@@ -374,6 +388,9 @@ def draw(sh):
                                   taper=(1.0, 2.5))
         with sh.part('figures'):
             sh.fill(full(FISTZ), mode='white')
+            _hb = Image.new('L', (PW, PH), 0)
+            ImageDraw.Draw(_hb).polygon([(x * S, y * S) for x, y in FIST_BLACK], fill=1)
+            sh.fill(full(np.asarray(_hb, bool)))
             for Q, pr_ in FIST_LINES:
                 sh.stroke(FR.pts(geom.catmull(np.array(Q, float), 8)), pen='g_pen', pressure=pr_, taper=(1.0, 1.5))
         # 4a0. round 5: the shouting samurai's near eye, drawn by hand (read at 12x): the traced lower lid broke up
@@ -389,8 +406,12 @@ def draw(sh):
             sh.fill(full(np.asarray(_ni, bool)), mode='white')
             for Q, pr_ in NOSE_LINES:
                 sh.stroke(FR.pts(geom.catmull(np.array(Q, float), 8)), pen='g_pen', pressure=pr_, taper=(1.0, 1.5))
-            for nx, ny, nr in NOSTRILS:
-                sh.fill(full(((XX - nx * S) ** 2 + (YY - ny * S) ** 2) <= (nr * S) ** 2))
+            for nx, ny, nr in NOSTRILS:       # an oval tilted down to the right, as in the reference
+                _u = (XX - nx * S) * np.cos(0.6) + (YY - ny * S) * np.sin(0.6)
+                _v = -(XX - nx * S) * np.sin(0.6) + (YY - ny * S) * np.cos(0.6)
+                sh.fill(full((_u / (2.4 * nr * S)) ** 2 + (_v / (1.4 * nr * S)) ** 2 <= 1))
+            # the heavy underside of the brow-bridge over the nose
+            sh.stroke(FR.pts([(538, 486.5), (546, 485.3), (555, 485.5)]), pen='g_pen', pressure=0.75, taper=(1.0, 0.3))
         # 4a'. the speed arcs: a white streak with a thin line on each side, tapered at both ends
         with sh.part('effects'):
             for A in ARCS:
