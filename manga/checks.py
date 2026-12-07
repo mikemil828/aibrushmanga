@@ -23,7 +23,7 @@ Give the journal when you have it: the bare-cut check then knows exactly which m
 import sys
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageDraw
 from scipy import ndimage as nd
 
 
@@ -88,15 +88,136 @@ def _blur_to(d, sigma):
     return nd.gaussian_filter(d, sigma) if sigma > 0 else d
 
 
-def value_report(drawn, ref, box=None, frame=None, black=0.08, paper=0.85, sigma=2.0, min_area=150):
+_ZONE_KEYS = frozenset({
+    'mask', 'box', 'black', 'paper', 'ignore', 'ignore_black', 'ignore_paper', 'name', 'note',
+})
+
+
+def _to_ref_array(arr, ref_shape, box=None, frame=None, is_mask=False):
+    """Align a mask or threshold map (ref-sized, panel-sized, or page-sized with box/frame) to `ref_shape`."""
+    H, W = ref_shape
+    a = np.asarray(arr)
+    if a.ndim == 3:
+        a = a.mean(axis=-1)
+    if a.shape != (H, W):
+        if frame is not None:
+            box = (frame.ox, frame.oy, frame.ox + frame.RW * frame.s, frame.oy + frame.RH * frame.s)
+        if box is not None:
+            x0, y0, x1, y1 = [int(round(v)) for v in box]
+            if 0 <= y0 < y1 <= a.shape[0] and 0 <= x0 < x1 <= a.shape[1] and (
+                a.shape != (y1 - y0, x1 - x0) or (x0 == 0 and y0 == 0)
+            ):
+                a = a[y0:y1, x0:x1]
+    if a.shape != (H, W):
+        if is_mask:
+            m = a.astype(np.uint8) * 255 if a.dtype == bool else (a > 0).astype(np.uint8) * 255
+            im = Image.fromarray(m).resize((W, H), Image.NEAREST)
+            return np.asarray(im) > 0
+        im = Image.fromarray(a.astype(np.float32), mode='F').resize((W, H), Image.NEAREST)
+        return np.asarray(im, np.float32)
+    return (a > 0) if (is_mask and a.dtype != bool) else (a if is_mask else a.astype(np.float32))
+
+
+def _zone_mask(spec, ref_shape, box=None, frame=None):
+    """Resolve a zone selector (`mask` polygon or raster array, and/or `box` in ref px) to a boolean mask."""
+    H, W = ref_shape
+    m = None
+    ms = spec.get('mask')
+    if ms is not None:
+        if isinstance(ms, (list, tuple)):
+            if len(ms) > 0 and isinstance(ms[0], (list, tuple)) and len(ms[0]) == 2:
+                if len(ms) < 3:
+                    m = np.zeros((H, W), dtype=bool)
+                else:
+                    im = Image.new('L', (W, H), 0)
+                    ImageDraw.Draw(im).polygon([(float(x), float(y)) for x, y in ms], fill=255)
+                    m = np.asarray(im) > 0
+            elif len(ms) == 0:
+                m = np.zeros((H, W), dtype=bool)
+            else:
+                m = _to_ref_array(ms, ref_shape, box=box, frame=frame, is_mask=True)
+        else:
+            m = _to_ref_array(ms, ref_shape, box=box, frame=frame, is_mask=True)
+    bx = spec.get('box')
+    if bx is not None:
+        x0, y0, x1, y1 = [int(round(v)) for v in bx]
+        x0, x1 = max(0, x0), min(W, x1)
+        y0, y1 = max(0, y0), min(H, y1)
+        bm = np.zeros((H, W), dtype=bool)
+        if x1 > x0 and y1 > y0:
+            bm[y0:y1, x0:x1] = True
+        m = bm if m is None else (m & bm)
+    if m is None:
+        m = np.ones((H, W), dtype=bool)
+    return m
+
+
+def zone_maps(ref_shape, black=0.08, paper=0.85, ignore=None, zones=None, box=None, frame=None):
+    """Build per-pixel `(black_map, paper_map, ign_all, ign_black, ign_paper, zone_notes)` for `ref_shape`.
+
+    Each entry in `zones` is a dict with optional selectors (`box=(x0, y0, x1, y1)` in ref px,
+    `mask` as a polygon `[(x, y), ...]` in ref px or 2D raster array in ref or page coordinates; omitted means
+    the full reference) and any of `black`, `paper`, `ignore`, `ignore_black`, `ignore_paper`, `name`, `note`.
+    Zones apply in painter's order (later zones overwrite earlier ones where they overlap).
+    """
+    H, W = ref_shape
+    black_map = np.full((H, W), float(black), dtype=np.float32)
+    paper_map = np.full((H, W), float(paper), dtype=np.float32)
+    ign_all = np.zeros((H, W), dtype=bool)
+    ign_b = np.zeros((H, W), dtype=bool)
+    ign_w = np.zeros((H, W), dtype=bool)
+    if ignore is not None:
+        ign_all |= _to_ref_array(ignore, ref_shape, box=box, frame=frame, is_mask=True)
+    zone_notes = []
+    for idx, z in enumerate(zones or ()):
+        bad = set(z) - _ZONE_KEYS
+        if bad:
+            raise ValueError(f"Unknown zone keys {sorted(bad)}; expected one of {sorted(_ZONE_KEYS)}")
+        m = _zone_mask(z, ref_shape, box=box, frame=frame)
+        if 'black' in z and z['black'] is not None:
+            black_map[m] = float(z['black'])
+        if 'paper' in z and z['paper'] is not None:
+            paper_map[m] = float(z['paper'])
+        if 'ignore' in z:
+            ign_all[m] = bool(z['ignore'])
+        if 'ignore_black' in z:
+            ign_b[m] = bool(z['ignore_black'])
+        if 'ignore_paper' in z:
+            ign_w[m] = bool(z['ignore_paper'])
+        parts = []
+        if 'black' in z and z['black'] is not None:
+            parts.append(f"black={float(z['black']):.2f}")
+        if 'paper' in z and z['paper'] is not None:
+            parts.append(f"paper={float(z['paper']):.2f}")
+        if z.get('ignore'):
+            parts.append('ignored')
+        else:
+            if z.get('ignore_black'):
+                parts.append('ignore black')
+            if z.get('ignore_paper'):
+                parts.append('ignore paper')
+        if z.get('note'):
+            parts.append(str(z['note']))
+        if parts:
+            label = z.get('name') or f"zone {idx + 1}"
+            zone_notes.append(f"{label}: {', '.join(parts)}")
+    return black_map, paper_map, ign_all, (ign_all | ign_b), (ign_all | ign_w), zone_notes
+
+
+def value_report(drawn, ref, box=None, frame=None, black=0.08, paper=0.85, sigma=2.0, min_area=150,
+                 ignore=None, zones=None):
     """Compare how much solid black and pure paper the drawing has with what the reference has.
 
-    black -- reference lightness below which a place counts as black (blurred; the engine's own BLACK).
-    paper -- reference lightness above which a place counts as white.
+    black -- default reference lightness below which a place counts as black (blurred; the engine's own BLACK).
+    paper -- default reference lightness above which a place counts as white.
     sigma -- blur in reference px before measuring, so tone dots read as their grey and line work stays dark.
+    ignore -- optional mask (ref-sized or page-sized via box/frame) of pixels excluded from measurement.
+    zones -- optional list of zone override dicts (see `zone_maps`) overriding `black`/`paper` or ignoring regions.
 
     Returns a dict:
-      black_ref, black_drawn, paper_ref, paper_drawn  -- shares of the area (0..1)
+      black_ref, black_drawn, paper_ref, paper_drawn  -- shares of the measured area (0..1)
+      ignored_share -- fraction of reference pixels excluded by `ignore` / ignored zones
+      zone_notes -- human-readable summary of applied zone overrides
       range_ref, range_drawn -- 2nd to 98th percentile of blurred lightness (the contrast range in use)
       too_black, too_white -- masks (reference size) of places that break the rule: black in the drawing where the
                               reference is not black; paper in the drawing where the reference is not white
@@ -105,20 +226,28 @@ def value_report(drawn, ref, box=None, frame=None, black=0.08, paper=0.85, sigma
     """
     d, r = to_reference(drawn, ref, box, frame)
     db, rb = _blur_to(d, sigma), _blur_to(r, sigma)
-    ref_black, ref_paper = rb < black, rb > paper
+    black_map, paper_map, ign_all, ign_b, ign_w, zone_notes = zone_maps(
+        d.shape, black=black, paper=paper, ignore=ignore, zones=zones, box=box, frame=frame)
+    ref_black, ref_paper = rb < black_map, rb > paper_map
     # the drawing's black is solid ink, so test it after a smaller blur than the tone's; paper is the same
     dk = nd.gaussian_filter(d, sigma * 0.6)
     dr_black, dr_paper = dk < 0.12, dk > 0.96
     # where the reference is clearly not black / not white, with some slack at the edges of such places
-    ok_black = nd.binary_dilation(ref_black, iterations=4) | (rb < black + 0.06)
-    ok_paper = nd.binary_dilation(ref_paper, iterations=4) | (rb > paper - 0.08)
-    too_black = nd.binary_opening(dr_black & ~ok_black, iterations=1)
-    too_white = nd.binary_opening(dr_paper & ~ok_paper, iterations=1)
-    n = float(d.size)
-    out = dict(black_ref=ref_black.sum() / n, black_drawn=dr_black.sum() / n,
-               paper_ref=ref_paper.sum() / n, paper_drawn=dr_paper.sum() / n,
-               range_ref=tuple(np.percentile(rb, [2, 98]).round(3)),
-               range_drawn=tuple(np.percentile(db, [2, 98]).round(3)),
+    # (no slack when a zone forbids black <= 0.0 or paper >= 1.0)
+    ok_black = nd.binary_dilation(ref_black, iterations=4) | (rb < np.where(black_map > 0.0, black_map + 0.06, -1.0))
+    ok_paper = nd.binary_dilation(ref_paper, iterations=4) | (rb > np.where(paper_map < 1.0, paper_map - 0.08, 2.0))
+    too_black = nd.binary_opening(dr_black & ~ok_black & ~ign_b, iterations=1)
+    too_white = nd.binary_opening(dr_paper & ~ok_paper & ~ign_w, iterations=1)
+    vb, vw, va = ~ign_b, ~ign_w, ~ign_all
+    nb, nw = float(vb.sum()), float(vw.sum())
+    out = dict(black_ref=float((ref_black & vb).sum()) / nb if nb > 0 else 0.0,
+               black_drawn=float((dr_black & vb).sum()) / nb if nb > 0 else 0.0,
+               paper_ref=float((ref_paper & vw).sum()) / nw if nw > 0 else 0.0,
+               paper_drawn=float((dr_paper & vw).sum()) / nw if nw > 0 else 0.0,
+               ignored_share=float(ign_all.sum()) / float(d.size),
+               zone_notes=zone_notes,
+               range_ref=tuple(np.percentile(rb[va], [2, 98]).round(3)) if va.any() else (0.0, 0.0),
+               range_drawn=tuple(np.percentile(db[va], [2, 98]).round(3)) if va.any() else (0.0, 0.0),
                too_black=too_black, too_white=too_white)
     out['too_black_boxes'] = _boxes(too_black, min_area)
     out['too_white_boxes'] = _boxes(too_white, min_area)
@@ -153,26 +282,45 @@ def value_report(drawn, ref, box=None, frame=None, black=0.08, paper=0.85, sigma
     return out
 
 
-def value_grid(drawn, ref, box=None, frame=None, cols=8, rows=6, sigma=2.0, local=12.0):
+def value_grid(drawn, ref, box=None, frame=None, cols=8, rows=6, sigma=2.0, local=12.0, ignore=None):
     """The drawing's value against the reference's, cell by cell: the check that kept the city panel's tone honest.
 
     Each cell gets the mean value (after a `sigma` blur, so dots read as their grey) and the local contrast (mean
     absolute difference from a `local` px blur: how much the area varies inside, which a flat tone loses). Returns
     a dict with 'value' and 'contrast' arrays (rows x cols) of drawing minus reference, the overall 'value_gap'
     and 'contrast_ratio' (drawing / reference), and 'notes' naming the worst cells (row, col). The drawing is read
-    as print values (ink_value)."""
+    as print values (ink_value). Optional `ignore` mask excludes pixels from cell and overall averages."""
     d, r = to_reference(drawn, ref, box, frame)
-    db, rb = _blur_to(d, sigma), _blur_to(r, sigma)
-    cd, cr = np.abs(db - nd.gaussian_filter(db, local)), np.abs(rb - nd.gaussian_filter(rb, local))
+    ign = _to_ref_array(ignore, d.shape, box=box, frame=frame, is_mask=True) if ignore is not None else None
+    valid = ~ign if ign is not None else np.ones(d.shape, dtype=bool)
+    if ign is not None and ign.any():
+        vf = valid.astype(np.float32)
+
+        def _blur(a, s):
+            if s <= 0:
+                return a
+            w = nd.gaussian_filter(vf, s)
+            return np.where(w > 1e-6, nd.gaussian_filter(np.where(valid, a, 0.0), s) / np.maximum(w, 1e-6), a)
+
+        db, rb = _blur(d, sigma), _blur(r, sigma)
+        cd, cr = np.abs(db - _blur(db, local)), np.abs(rb - _blur(rb, local))
+    else:
+        db, rb = _blur_to(d, sigma), _blur_to(r, sigma)
+        cd, cr = np.abs(db - nd.gaussian_filter(db, local)), np.abs(rb - nd.gaussian_filter(rb, local))
     H, W = d.shape
     val, con = np.zeros((rows, cols)), np.zeros((rows, cols))
     for i in range(rows):
         for j in range(cols):
             sl = (slice(i * H // rows, (i + 1) * H // rows), slice(j * W // cols, (j + 1) * W // cols))
-            val[i, j] = db[sl].mean() - rb[sl].mean()
-            con[i, j] = cd[sl].mean() - cr[sl].mean()
-    out = dict(value=val.round(3), contrast=con.round(3), value_gap=float(db.mean() - rb.mean()),
-               contrast_ratio=float(cd.mean() / max(cr.mean(), 1e-6)))
+            vm = valid[sl]
+            if vm.any():
+                val[i, j] = db[sl][vm].mean() - rb[sl][vm].mean()
+                con[i, j] = cd[sl][vm].mean() - cr[sl][vm].mean()
+    cr_mean = float(cr[valid].mean()) if valid.any() else 0.0
+    cd_mean = float(cd[valid].mean()) if valid.any() else 0.0
+    out = dict(value=val.round(3), contrast=con.round(3),
+               value_gap=float(db[valid].mean() - rb[valid].mean()) if valid.any() else 0.0,
+               contrast_ratio=(cd_mean / cr_mean) if cr_mean > 1e-6 else 1.0)
     notes = []
     for name, a, lim, word in (('value', val, 0.06, ('lighter', 'darker')),
                                ('contrast', con, 0.03, ('busier', 'flatter'))):
@@ -442,10 +590,20 @@ def overlay(drawn, masks, out=None, colours=((255, 0, 0), (0, 120, 255))):
     return im
 
 
-def report(drawn, ref, box=None, frame=None, out=None, journal=None, outline=True):
+def _resolve_hook(val, mod):
+    if callable(val):
+        import inspect
+        req = [p for p in inspect.signature(val).parameters.values()
+               if p.default is p.empty and p.kind in (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD)]
+        return val(mod) if req else val()
+    return val
+
+
+def report(drawn, ref, box=None, frame=None, out=None, journal=None, outline=True,
+           black=0.08, paper=0.85, ignore=None, zones=None):
     """Run the value report, the value grid (kept as vr['grid']) and the cut and outline checks, print the notes, and save an overlay (red: too black, blue: too white, orange: bare cuts)
     when `out` is given. Returns (value_report, blend_check)."""
-    vr = value_report(drawn, ref, box=box, frame=frame)
+    vr = value_report(drawn, ref, box=box, frame=frame, black=black, paper=paper, ignore=ignore, zones=zones)
     lines = line_mask(journal) if journal else None
     bc = blend_check(drawn, box=box, frame=frame, lines=lines)
     d = ink_value(drawn)
@@ -461,8 +619,14 @@ def report(drawn, ref, box=None, frame=None, out=None, journal=None, outline=Tru
     if outline:
         oc = outline_check(drawn, ref, box=box, frame=frame, lines=lines)
         bc = dict(bc, outline=oc, notes=bc['notes'] + oc['notes'])
-    vg = value_grid(drawn, ref, box=box, frame=frame)
+    grid_ignore = None
+    if ignore is not None or zones:
+        _, _, grid_ignore, _, _, _ = zone_maps(vr['too_black'].shape, black=black, paper=paper,
+                                                ignore=ignore, zones=zones, box=box, frame=frame)
+    vg = value_grid(drawn, ref, box=box, frame=frame, ignore=grid_ignore)
     vr['grid'] = vg
+    if vr.get('zone_notes'):
+        print('- Zone overrides: ' + '; '.join(vr['zone_notes']))
     for n in vr['notes'] + vg['notes'] + bc['notes']:
         print('-', n)
     if out:
@@ -479,10 +643,34 @@ def main():
     if len(sys.argv) < 3:
         print(__doc__)
         sys.exit(1)
-    args = [a for a in sys.argv[1:] if not a.startswith('--journal=')]
-    jr = next((a.split('=', 1)[1] for a in sys.argv[1:] if a.startswith('--journal=')), None)
+    jr = None
+    black, paper = 0.08, 0.85
+    script = None
+    args = []
+    for a in sys.argv[1:]:
+        if a.startswith('--journal='):
+            jr = a.split('=', 1)[1]
+        elif a.startswith('--black='):
+            black = float(a.split('=', 1)[1])
+        elif a.startswith('--paper='):
+            paper = float(a.split('=', 1)[1])
+        elif a.startswith('--script='):
+            script = a.split('=', 1)[1]
+        else:
+            args.append(a)
+    if len(args) < 2:
+        print(__doc__)
+        sys.exit(1)
     bx = tuple(float(v) for v in args[2:6]) if len(args) >= 6 else None
-    report(args[0], args[1], box=bx, out='checks-overlay.png', journal=jr)
+    zones = ignore = frame = None
+    if script is not None:
+        from . import tools
+        mod, _ = tools.load_script(script, '_checks_')
+        frame = getattr(mod, 'FR', None) if bx is None else None
+        zones = _resolve_hook(getattr(mod, 'CHECK_ZONES', None), mod)
+        ignore = _resolve_hook(getattr(mod, 'CHECK_IGNORE', None), mod)
+    report(args[0], args[1], box=bx, frame=frame, out='checks-overlay.png', journal=jr,
+           black=black, paper=paper, ignore=ignore, zones=zones)
 
 
 if __name__ == '__main__':

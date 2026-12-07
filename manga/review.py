@@ -47,7 +47,8 @@ def changed_boxes(old, new, min_area=400, limit=6, thresh=0.08):
 
 
 def review(script, build=False, print_scale=None, ref=None, panel=None, out=None, cols=2, rows=3,
-           journal='page.jsonl', cached=False, dpi=None, fit=None, bw=False):
+           journal='page.jsonl', cached=False, dpi=None, fit=None, bw=False,
+           black=0.08, paper=0.85, ignore=None, zones=None):
     script = os.path.abspath(script)
     here = os.path.dirname(script)
     ref = ref or os.path.join(here, 'ref.png')
@@ -90,9 +91,18 @@ def review(script, build=False, print_scale=None, ref=None, panel=None, out=None
             say('- before/after: nothing changed since the last round')
     jr = os.path.join(here, journal)
     jr = jr if os.path.exists(jr) and os.path.isdir(jr + '.d') else None
+    if zones is None:
+        zones = getattr(mod, 'CHECK_ZONES', None)
+    if ignore is None:
+        ignore = getattr(mod, 'CHECK_IGNORE', None)
+    zones = checks._resolve_hook(zones, mod)
+    ignore = checks._resolve_hook(ignore, mod)
     say('checks:')
     try:
-        vr, bc = checks.report(new, refim, frame=FR, out=os.path.join(d, 'checks-overlay.png'), journal=jr)
+        vr, bc = checks.report(new, refim, frame=FR, out=os.path.join(d, 'checks-overlay.png'), journal=jr,
+                               black=black, paper=paper, ignore=ignore, zones=zones)
+        if vr.get('zone_notes'):
+            lines.append('  Zone overrides: ' + '; '.join(vr['zone_notes']))
         for n in vr['notes'] + bc['notes']:
             lines.append('  ' + n)
         gaps = bc['outline']['gaps']
