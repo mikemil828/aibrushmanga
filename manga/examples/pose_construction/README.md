@@ -36,12 +36,11 @@ construction. Uses Michael's hand-pose and head-angle sheets in `manga/reference
 
 ## Weak spots
 
-- The hand is cylinders and a slab: no knuckle bumps, finger pads, nails, palm creases or wrist. It is a
-  construction to draw over, not a finished hand.
-- In the fist the bent fingers stay thin and apart. They should press together, and the knuckles should
-  show as a row of bumps.
-- `pose.curl` bends every joint about one axis per finger. Fingers do not spread or close sideways, and the
-  thumb's fold across the palm is a rough guess.
+- The hand now includes finger pads, tapered tips, seamless webbing, wrist cuff, nails, knuckle bumps, dorsal tendons and
+  palm creases (`sketch.hand`, `hand.ink`), though extreme perspective foreshortening and secondary skin folds still benefit
+  from a drawn reference when available.
+- `pose.curl` supports lateral spreading (`spread=`) and fist finger packing (`pack=`), while thumb opposition still uses
+  one approximate across-the-palm hinge axis.
 - `sketch.head` nods only to 30 degrees, and the looking-up face goes past that. `head_params` flags it as
   `past_limit` and holds the nod at the limit.
 - The nod of the three-quarter face (-0.9 from the marked points, -0.3 from the detector) depends on where

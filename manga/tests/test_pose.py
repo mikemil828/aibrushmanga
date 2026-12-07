@@ -282,3 +282,88 @@ def test_body_lift_keeps_standing_legs_upright():
         z = pose.body_pose(n)['joint_z']
         for sd in 'lr':
             assert abs(z[f'{sd}_foot'] - z[f'{sd}_knee']) < 25
+
+
+def test_curl_spread_and_pack_keep_bone_lengths():
+    X0 = np.column_stack([OPEN, np.zeros(21)])
+    P_wide, z_wide = pose.curl(OPEN, spread=12.0)
+    P_tight, z_tight = pose.curl(OPEN, spread=-6.0)
+    for P, z in ((P_wide, z_wide), (P_tight, z_tight)):
+        X = np.column_stack([P, -z])
+        for a, b in pose.HAND_EDGES:
+            assert np.linalg.norm(X[a] - X[b]) == pytest.approx(np.linalg.norm(X0[a] - X0[b]), rel=1e-6)
+    assert np.hypot(*(P_wide[8] - P_wide[20])) > np.hypot(*(P_tight[8] - P_tight[20])) + 40
+
+    fist = {'index': (80, 100, 60), 'middle': (85, 100, 60), 'ring': (85, 100, 60),
+            'little': (85, 100, 60), 'thumb': (30, 50, 40)}
+    P_raw, _ = pose.curl(OPEN, curls=fist, pack=0.0)
+    P_pack, z_pack = pose.curl(OPEN, curls=fist, pack=0.8)
+    Xp = np.column_stack([P_pack, -z_pack])
+    for a, b in pose.HAND_EDGES:
+        assert np.linalg.norm(Xp[a] - Xp[b]) == pytest.approx(np.linalg.norm(X0[a] - X0[b]), rel=1e-6)
+    assert np.hypot(*(P_pack[6] - P_pack[18])) < np.hypot(*(P_raw[6] - P_raw[18])) - 18
+    assert np.hypot(*(P_pack[7] - P_pack[19])) < np.hypot(*(P_raw[7] - P_raw[19])) - 6
+    assert np.hypot(*(P_pack[8] - P_pack[20])) <= np.hypot(*(P_raw[8] - P_raw[20])) + 1
+
+
+def test_hand_anatomy_palm_vs_back_and_detail_controls(tmp_path):
+    from manga.replay import replay
+
+    palm_h = pose.hand_pose('relaxed_palm', centre=(200, 200), size=240)
+    back_h = pose.hand_pose('relaxed_back', centre=(200, 200), size=240)
+    left_palm = pose.hand_pose('relaxed_palm', centre=(200, 200), size=240, mirror=True)
+    assert palm_h['side'] == 'right' and left_palm['side'] == 'left'
+
+    sh_p = Sheet(400, 400)
+    bp = sketch.hand(sh_p, palm_h['points'], depth=palm_h['depth'], side=palm_h['side'], draw=False)
+    assert bp['anatomy']['palm_facing'] > 0.5
+    hand.ink(sh_p, bp, seed=1)
+    n_full = sh_p.stats['strokes']
+
+    sh_min = Sheet(400, 400)
+    hand.ink(sh_min, bp, creases=0, nails=0, knuckles=0, palm_lines=0, seed=1)
+    assert sh_min.stats['strokes'] < n_full
+
+    sh_nop = Sheet(400, 400)
+    hand.ink(sh_nop, bp, palm_lines=0, seed=1)
+    assert sh_nop.stats['strokes'] < n_full                      # palm creases drawn on palm view
+
+    sh_b = Sheet(400, 400)
+    bb = sketch.hand(sh_b, back_h['points'], depth=back_h['depth'], side=back_h['side'], draw=False)
+    assert bb['anatomy']['palm_facing'] < -0.5
+    hand.ink(sh_b, bb, seed=1)
+    n_back = sh_b.stats['strokes']
+    sh_bn = Sheet(400, 400)
+    hand.ink(sh_bn, bb, palm_lines=0, seed=1)
+    assert sh_bn.stats['strokes'] == n_back                         # no palm creases on back view
+
+    sh_l = Sheet(400, 400)
+    bl = sketch.hand(sh_l, left_palm['points'], depth=left_palm['depth'], side=left_palm['side'], draw=False)
+    assert bl['anatomy']['palm_facing'] > 0.5
+
+    Pa, za = pose.curl(OPEN, curls={'index': (75, 90, 50)}, palm='away')
+    ba = sketch.hand(None, Pa, depth=za, draw=False)
+    assert ba['anatomy']['palm_facing'] < -0.5
+
+    jpath = str(tmp_path / 'hand.jsonl')
+    sh_j = Sheet(400, 400, px_per_mm=8.0, seed=2, journal=jpath)
+    bj = sketch.hand(sh_j, palm_h['points'], depth=palm_h['depth'], side=palm_h['side'], seed=2)
+    hand.ink(sh_j, bj, seed=2)
+    sh_j.close()
+    diff = np.abs(replay(jpath, scale=1).ink - sh_j.ink)
+    assert diff.mean() < 1e-3 and diff.max() < 0.02
+    sh_x2 = replay(jpath, scale=2)
+    assert sh_x2.ink.shape == (800, 800) and sh_x2.ink.max() > 0.5
+
+
+def test_hand_all_24_library_poses_build_and_ink():
+    sh = Sheet(320, 320, px_per_mm=8.0)
+    for i, name in enumerate(pose.hand_poses()):
+        sh.clear_sketch()
+        sh.ink.fill(0)
+        h = pose.hand_pose(name, centre=(160, 160), size=220)
+        b = sketch.hand(sh, h['points'], depth=h['depth'], side=h['side'], width=0.9, seed=i)
+        sil = hand.ink(sh, b, seed=i)
+        assert sil.shape == (320, 320) and sil.sum() > 1500
+        assert sh.ink.max() > 0.4 and np.isfinite(sh.ink).all()
+

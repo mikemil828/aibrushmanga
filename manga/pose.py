@@ -436,7 +436,7 @@ def hand_pose(name, centre=None, size=None, angle=0.0, mirror=False):
         z = z * size / max((hi - lo).max(), 1e-6)
     elif mirror:
         P = P * [-1, 1]
-    e.update(points=P, depth=z)
+    e.update(points=P, depth=z, side='left' if mirror else 'right')
     return e
 
 
@@ -584,7 +584,11 @@ def body_pose(name, at=None, torso=None, mirror=False):
     return e
 
 
-def curl(points, depth=None, curls=None, palm='toward'):
+def _rot_pt(v, ax, t):
+    return v * np.cos(t) + np.cross(ax, v) * np.sin(t) + ax * np.dot(ax, v) * (1.0 - np.cos(t))
+
+
+def curl(points, depth=None, curls=None, palm='toward', spread=None, pack=0.0):
     """Bend fingers of a hand pose in 3D and give back the new 2D joints and depth, for poses you have no picture
     of: start from any hand you have (an open palm is easiest) and close it.
 
@@ -594,6 +598,10 @@ def curl(points, depth=None, curls=None, palm='toward'):
               at its base (joint 1) and it folds across the palm toward the little finger.
     palm   -- 'toward' when the palm faces the viewer (bent fingers come toward us), 'away' for the back of
               the hand (bent fingers go behind it).
+    spread -- lateral abduction in degrees: scalar splays outward away from the middle finger (negative draws
+              fingers together), or dict {'index': deg, ...} (positive toward the thumb side).
+    pack   -- 0..1: draws curled fingers gently inward toward the middle finger and cups the outer metacarpals
+              into a fist arch while preserving all 3D bone lengths.
     Returns (points, depth)."""
     P = np.asarray(points, float)
     z = -(np.zeros(21) if depth is None else np.asarray(depth, float))     # +z toward the viewer
@@ -604,6 +612,48 @@ def curl(points, depth=None, curls=None, palm='toward'):
         n = -n
     if abs(n[2]) < 1e-6:
         n = np.array([0, 0, 1.0 if palm == 'toward' else -1.0])
+    pack_val = float(pack) if isinstance(pack, bool) else float(pack or 0.0)
+    r_t = X[5] - X[17]
+    r_t = r_t - n * np.dot(r_t, n)
+    r_t = r_t / max(float(np.linalg.norm(r_t)), 1e-9)
+    if spread is not None or pack_val > 0.0:
+        ax_p = X[9] - X[0]
+        ax_p = ax_p - n * np.dot(ax_p, n)
+        ax_p = ax_p / max(float(np.linalg.norm(ax_p)), 1e-9)
+        ax_s = n if np.dot(np.cross(n, ax_p), r_t) >= 0 else -n
+        if spread is not None:
+            if np.isscalar(spread):
+                s_map = {'thumb': float(spread), 'index': float(spread), 'middle': 0.0,
+                         'ring': -0.8 * float(spread), 'little': -1.4 * float(spread)}
+            else:
+                s_map = spread
+            for f, deg in s_map.items():
+                if not deg:
+                    continue
+                idx = FINGERS[f]
+                t = np.deg2rad(float(deg))
+                for m in idx[1:]:
+                    X[m] = X[idx[0]] + _rot_pt(X[m] - X[idx[0]], ax_s, t)
+        if pack_val > 0.0:
+            curl_factor = {}
+            for f in ('index', 'middle', 'ring', 'little'):
+                ang = (curls or {}).get(f, 0.0)
+                angs = (float(ang),) * 3 if np.isscalar(ang) else tuple(float(a) for a in ang)
+                curl_factor[f] = float(np.clip((angs[0] + angs[1]) / 160.0, 0.0, 1.0) * pack_val)
+            # cup ring & pinky metacarpals slightly forward around wrist-knuckle hinge axes (preserves HAND_EDGES)
+            for pivot_kn, start_j, c in ((9, 13, 4.0 * curl_factor['ring']),
+                                         (13, 17, 4.0 * curl_factor['little'])):
+                if c <= 0:
+                    continue
+                h_ax = X[pivot_kn] - X[0]
+                h_len = float(np.linalg.norm(h_ax))
+                if h_len > 1e-9:
+                    h_ax = h_ax / h_len
+                    if np.dot(np.cross(h_ax, X[start_j] - X[0]), n) < 0:
+                        h_ax = -h_ax
+                    t = np.deg2rad(c)
+                    for m in range(start_j, 21):
+                        X[m] = X[0] + _rot_pt(X[m] - X[0], h_ax, t)
     for f, ang in (curls or {}).items():
         idx = FINGERS[f]
         angs = (ang,) * 3 if np.isscalar(ang) else tuple(ang)
@@ -625,8 +675,20 @@ def curl(points, depth=None, curls=None, palm='toward'):
             ax = ax / np.linalg.norm(ax)
             t = np.deg2rad(a)
             for m in idx[k + 1:]:
-                v = X[m] - X[j]
-                X[m] = X[j] + v * np.cos(t) + np.cross(ax, v) * np.sin(t) + ax * np.dot(ax, v) * (1 - np.cos(t))
+                X[m] = X[j] + _rot_pt(X[m] - X[j], ax, t)
+    if pack_val > 0.0:
+        # Roll curled outer fingers gently inward around the palm axis ax_p (moves flexed joints toward middle finger)
+        ax_cup = ax_p if np.dot(np.cross(ax_p, n), r_t) >= 0 else -ax_p
+        for f, roll_deg in (('index', -12.0), ('ring', 8.0), ('little', 12.0)):
+            ang = (curls or {}).get(f, 0.0)
+            angs = (float(ang),) * 3 if np.isscalar(ang) else tuple(float(a) for a in ang)
+            c_p = float(np.clip((angs[0] + angs[1]) / 140.0, 0.0, 1.0) * pack_val)
+            if c_p <= 0:
+                continue
+            idx = FINGERS[f]
+            t = np.deg2rad(roll_deg * c_p)
+            for m in idx[1:]:
+                X[m] = X[idx[0]] + _rot_pt(X[m] - X[idx[0]], ax_cup, t)
     return X[:, :2].copy(), -X[:, 2]
 
 

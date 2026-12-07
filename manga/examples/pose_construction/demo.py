@@ -25,15 +25,15 @@ from manga.sheet import Sheet  # noqa: E402
 REFS = os.path.join(HERE, '..', '..', 'references')
 POSES = json.load(open(os.path.join(HERE, 'poses.json')))
 
-# new hand poses from the one open palm: degrees each finger bends at (knuckle, middle joint, end joint)
+# new hand poses from the one open palm: degrees each finger bends at (knuckle, middle joint, end joint), and pack 0..1
 CURLS = [
-    ('open palm', {}),
+    ('open palm', {}, 0.0),
     ('relaxed', {'index': (10, 15, 5), 'middle': (15, 20, 10), 'ring': (20, 25, 10), 'little': (25, 30, 15),
-                 'thumb': (0, 10, 10)}),
-    ('pointing', {'middle': (85, 95, 50), 'ring': (85, 95, 50), 'little': (85, 95, 50), 'thumb': (20, 40, 30)}),
-    ('peace', {'ring': (85, 95, 50), 'little': (85, 95, 50), 'thumb': (25, 45, 30)}),
+                 'thumb': (0, 10, 10)}, 0.0),
+    ('pointing', {'middle': (85, 95, 50), 'ring': (85, 95, 50), 'little': (85, 95, 50), 'thumb': (20, 40, 30)}, 0.5),
+    ('peace', {'ring': (85, 95, 50), 'little': (85, 95, 50), 'thumb': (25, 45, 30)}, 0.5),
     ('fist', {'index': (80, 100, 60), 'middle': (85, 100, 60), 'ring': (85, 100, 60), 'little': (85, 100, 60),
-              'thumb': (30, 50, 40)}),
+              'thumb': (30, 50, 40)}, 0.8),
 ]
 HAND_W = 0.95      # a slim manga hand, fingers that touch when they close
 
@@ -44,8 +44,8 @@ def hands():
     size = 340
     s = size / (hi - lo).max()
     sh = Sheet(1900, 520)
-    for i, (name, c) in enumerate(CURLS):
-        P, z = pose.curl(base, None, c)
+    for i, (name, c, pk) in enumerate(CURLS):
+        P, z = pose.curl(base, None, c, pack=pk)
         centre = np.array([190 + 380 * i, 270])
         P = (P - (lo + hi) / 2) * s + centre
         h = sketch.hand(sh, P, depth=z * s, width=HAND_W, seed=i)

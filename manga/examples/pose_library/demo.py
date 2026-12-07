@@ -70,7 +70,7 @@ def main():
     for i, name in enumerate(names):
         cx, cy = (i % COLS) * CELL + CELL // 2, (i // COLS) * CELL_H + 135
         h = pose.hand_pose(name, centre=(cx, cy), size=SIZE)
-        b = sketch.hand(sh, h['points'], depth=h['depth'], width=0.9, seed=i)
+        b = sketch.hand(sh, h['points'], depth=h['depth'], side=h['side'], width=0.9, seed=i)
         hand.ink(sh, b, seed=i)
         effects.caption(sh, (cx - CELL // 2 + 12, cy + 135), f"{h['n']:02d} {name}", size_mm=2.6, box=False,
                         bold=False)
