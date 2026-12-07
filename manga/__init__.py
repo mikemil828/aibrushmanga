@@ -19,4 +19,4 @@ from . import settings
 settings.load()
 
 __all__ = ['Sheet', 'Pen', 'PENS', 'hatch', 'tone', 'effects', 'prep', 'geom', 'trace', 'nature', 'water', 'tools',
-           'face', 'hair', 'city', 'Frame', 'settings']
+           'face', 'sketch', 'hair', 'city', 'Frame', 'settings']

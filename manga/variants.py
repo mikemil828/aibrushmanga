@@ -10,32 +10,17 @@ and let the reader pick one, instead of a round per step (cherry blossom: the sk
 """
 import argparse
 import ast
-import importlib.util
 import os
-import sys
 
 from PIL import Image, ImageDraw, ImageFont
 
 from . import tools
 
 
-def _load(script):
-    script = os.path.abspath(script)
-    here = os.path.dirname(script)
-    sys.path.insert(0, here); cwd = os.getcwd(); os.chdir(here)
-    try:
-        spec = importlib.util.spec_from_file_location('_variants_' + os.path.basename(script)[:-3], script)
-        mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
-    finally:
-        os.chdir(cwd); sys.path.remove(here)
-    return mod, here
-
-
 def variants(script, name, values, box=None, ref_box=None, ref=None, zoom=1, height=520, out=None, seed=None):
     """Draw the box once per value of the script's constant `name` and lay the results side by side, labelled.
     Returns the sheet (PIL image). The script is imported once; draw(sh) runs per value."""
-    mod, here = _load(script)
+    mod, here = tools.load_script(script, '_variants_')
     if not hasattr(mod, name):
         raise AttributeError(f'{script} has no module constant {name}: make the number a constant draw() reads')
     if box is None:

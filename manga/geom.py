@@ -66,7 +66,6 @@ def outlines(field, level=0.5, min_len=8.0):
         return np.where(np.abs(den) < 1e-12, 0.5, (level - v0) / np.where(np.abs(den) < 1e-12, 1, den))
 
     # edge points per cell: top (a-b), right (b-c), bottom (d-c), left (a-d), as keys for linking
-    segs = []
     table = {1: [(3, 2)], 2: [(2, 1)], 3: [(3, 1)], 4: [(0, 1)], 5: [(3, 0), (2, 1)], 6: [(0, 2)], 7: [(3, 0)],
              8: [(3, 0)], 9: [(0, 2)], 10: [(0, 1), (3, 2)], 11: [(0, 1)], 12: [(3, 1)], 13: [(2, 1)], 14: [(3, 2)]}
 

@@ -52,7 +52,7 @@ def inputs_hash(script, outputs=()):
 
 
 def build(script, journal='page.jsonl', scale=None, dpi=None, fit=None, out='panel_print.png', python=None,
-          cached=False):
+          cached=False, bw=False):
     """Run `script` with a new journal, swap it in, then (scale or dpi) replay it to `out`. Paths for `journal`
     and `out` are relative to the script's folder. Returns the print path, or None when no print was asked."""
     script = os.path.abspath(script)
@@ -62,7 +62,7 @@ def build(script, journal='page.jsonl', scale=None, dpi=None, fit=None, out='pan
     key = inputs_hash(script, (journal, out)) if cached else None
     want_print = scale is not None or dpi is not None
     pstamp = final + '.print.key'
-    pkey = hashlib.sha256(repr((key, scale, dpi, fit, out)).encode()).hexdigest() if cached else None
+    pkey = hashlib.sha256(repr((key, scale, dpi, fit, bw, out)).encode()).hexdigest() if cached else None
 
     def _read(p):
         try:
@@ -104,6 +104,8 @@ def build(script, journal='page.jsonl', scale=None, dpi=None, fit=None, out='pan
         cmd += ['--dpi', str(dpi)] + (['--fit', fit] if fit else [])
     else:
         cmd += ['--scale', str(scale)]
+    if bw:
+        cmd.append('--bw')
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     env = dict(os.environ, PYTHONPATH=root + os.pathsep + os.environ.get('PYTHONPATH', ''))
     r = subprocess.run(cmd, env=env)
@@ -122,11 +124,12 @@ def main():
     ap.add_argument('--print', dest='scale', type=float, default=None, help='replay at this scale for print')
     ap.add_argument('--dpi', type=float, default=None, help='replay for this printer resolution instead')
     ap.add_argument('--fit', default=None, help='with --dpi: paper to fit (letter, a4, b4, legal)')
+    ap.add_argument('--bw', action='store_true', help='pure 1-bit black and white print output')
     ap.add_argument('--out', default='panel_print.png', help='print file name next to the script')
     ap.add_argument('--cached', action='store_true',
                     help='skip the build when the engine, the script folder and its data are unchanged since the last cached build')
     a = ap.parse_args()
-    build(a.script, a.journal, a.scale, a.dpi, a.fit, a.out, cached=a.cached)
+    build(a.script, a.journal, a.scale, a.dpi, a.fit, a.out, cached=a.cached, bw=a.bw)
 
 
 if __name__ == '__main__':

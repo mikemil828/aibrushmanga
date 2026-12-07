@@ -114,7 +114,7 @@ class Frame:
         (0.85-0.96) use kind='stipple' (grain_mm = dot spacing, 0.2 a good default): the dot screen clogs there."""
         m = self.upm(mask)
         lv = np.where(mask, level, 0) if np.ndim(level) else np.where(mask, float(level), 0.0)
-        kw = {} if grain_mm is None else {'grain_mm': grain_mm}
+        kw = {} if grain_mm is None else ({'stipple_mm': grain_mm} if kind == 'stipple' else {'grain_mm': grain_mm})
         tone(sh, m, level=self.up(lv), lpi=lpi or self.lpi, kind=kind, angle=angle, **kw)
 
     # ---- hand-placed shapes (reference px)

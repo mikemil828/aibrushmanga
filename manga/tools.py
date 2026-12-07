@@ -415,24 +415,38 @@ class owners:
     __str__ = report
 
 
+def load_script(script, prefix='_script_'):
+    """Import a drawing script from its own folder (with that folder on sys.path). Returns (module, folder)."""
+    import importlib.util, os, sys
+    script = os.path.abspath(script)
+    here, cwd = os.path.dirname(script), os.getcwd()
+    sys.path.insert(0, here); os.chdir(here)
+    try:
+        name = prefix + os.path.splitext(os.path.basename(script))[0]
+        spec = importlib.util.spec_from_file_location(name, script)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+    finally:
+        os.chdir(cwd); sys.path.remove(here)
+    return mod, here
+
+
 # ---------------------------------------------------------------------------------- quick tries and review rounds
-def quick(script, box=None, ref_box=None, out=None, zoom=1, seed=None, fast=False):
+def quick(script, box=None, ref_box=None, out=None, zoom=1, seed=None, fast=False, mod=None):
     """Draw only one area of a drawing script, for trying a change in seconds instead of rebuilding the page.
 
     The script must define draw(sh) and W, H (page px); PPM (px/mm) and FR (its Frame) are used when present,
     and its own seed is read from `seed`, else the script's SEED, else 7. fast=True: see fragment(). Give the area as `box` (page px) or `ref_box` (reference px, needs
     FR). The result is exactly what the full draw puts there (the sheet works only inside the box: tools.fragment
     with Sheet.only), so it is fit for judging, but none of it is journaled. Imports the script from its own folder;
-    a second call in the same process reuses the import (reload the module to pick up edits, or run in a fresh
-    process: python -m manga.quick panel.py --ref-box 700 800 1250 1080 --out try.png)."""
-    import importlib.util, os, sys
+    pass an already-loaded `mod` (from `tools.load_script`) to avoid executing the script more than once."""
+    import os, sys
     script = os.path.abspath(script)
     here, cwd = os.path.dirname(script), os.getcwd()
+    if mod is None:
+        mod, here = load_script(script, '_quick_')
     sys.path.insert(0, here); os.chdir(here)
     try:
-        spec = importlib.util.spec_from_file_location('_quick_' + os.path.basename(script)[:-3], script)
-        mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
         if box is None:
             box = mod.FR.page_box(ref_box)
         c = fragment(mod.draw, (mod.W, mod.H), box, px_per_mm=getattr(mod, 'PPM', 8.0), zoom=zoom,

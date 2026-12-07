@@ -21,29 +21,13 @@ check reads). The report ends with a weak-spots section: write it honestly, a sh
 hard enough.
 """
 import argparse
-import importlib.util
 import os
-import shutil
-import sys
 
 import numpy as np
 from PIL import Image
 from scipy import ndimage as nd
 
 from . import tools, checks
-
-
-def _load(script):
-    here = os.path.dirname(os.path.abspath(script))
-    cwd = os.getcwd()
-    sys.path.insert(0, here); os.chdir(here)
-    try:
-        spec = importlib.util.spec_from_file_location('_review_' + os.path.basename(script)[:-3], script)
-        mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
-    finally:
-        os.chdir(cwd); sys.path.remove(here)
-    return mod
 
 
 def next_round(root):
@@ -63,7 +47,7 @@ def changed_boxes(old, new, min_area=400, limit=6, thresh=0.08):
 
 
 def review(script, build=False, print_scale=None, ref=None, panel=None, out=None, cols=2, rows=3,
-           journal='page.jsonl'):
+           journal='page.jsonl', cached=False, dpi=None, fit=None, bw=False):
     script = os.path.abspath(script)
     here = os.path.dirname(script)
     ref = ref or os.path.join(here, 'ref.png')
@@ -79,7 +63,7 @@ def review(script, build=False, print_scale=None, ref=None, panel=None, out=None
         if os.path.exists(panel):
             prev = Image.open(panel).convert('RGB').copy()
         from . import build as _b
-        pr = _b.build(script, journal, scale=print_scale)
+        pr = _b.build(script, journal, scale=print_scale, dpi=dpi, fit=fit, cached=cached, bw=bw)
     else:
         pr = None
     rn = next_round(root)
@@ -88,7 +72,7 @@ def review(script, build=False, print_scale=None, ref=None, panel=None, out=None
     if prev is None and rn > 1:
         p = os.path.join(root, f'round-{rn - 1}', 'panel.png')
         prev = Image.open(p).convert('RGB') if os.path.exists(p) else None
-    mod = _load(script)
+    mod, _ = tools.load_script(script, '_review_')
     FR = mod.FR
     new = Image.open(panel).convert('RGB')
     refim = Image.open(ref).convert('RGB')
@@ -107,7 +91,6 @@ def review(script, build=False, print_scale=None, ref=None, panel=None, out=None
     jr = os.path.join(here, journal)
     jr = jr if os.path.exists(jr) and os.path.isdir(jr + '.d') else None
     say('checks:')
-    ref_box = None
     try:
         vr, bc = checks.report(new, refim, frame=FR, out=os.path.join(d, 'checks-overlay.png'), journal=jr)
         for n in vr['notes'] + bc['notes']:
@@ -121,18 +104,21 @@ def review(script, build=False, print_scale=None, ref=None, panel=None, out=None
     if pr and os.path.exists(pr):
         mr = checks.moire_check(Image.open(pr).convert('L'))
         say('moire (print file): ' + mr['notes'][0])
-        open(os.path.join(d, 'moire.txt'), 'w').write('\n'.join(mr['notes']) + '\n')
+        with open(os.path.join(d, 'moire.txt'), 'w', encoding='utf-8') as f:
+            f.write('\n'.join(mr['notes']) + '\n')
     if jr:
         from . import strokes
         sr = strokes.report(jr)
-        open(os.path.join(d, 'strokes.txt'), 'w').write('\n'.join(sr['notes']) + '\n')
+        with open(os.path.join(d, 'strokes.txt'), 'w', encoding='utf-8') as f:
+            f.write('\n'.join(sr['notes']) + '\n')
         say('strokes: ' + sr['notes'][0])
         for n in sr['notes'][1:6]:
             say('  ' + n)
     say('')
     say('Weak spots (write them honestly; a short list means you did not look hard enough):')
     say('- ')
-    open(os.path.join(d, 'report.txt'), 'w').write('\n'.join(lines) + '\n')
+    with open(os.path.join(d, 'report.txt'), 'w', encoding='utf-8') as f:
+        f.write('\n'.join(lines) + '\n')
     return d
 
 
@@ -140,11 +126,16 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('script')
     ap.add_argument('--build', action='store_true', help='build the script first (manga.build)')
+    ap.add_argument('--cached', action='store_true', help='with --build: skip the build when inputs are unchanged')
     ap.add_argument('--print', dest='scale', type=float, default=None, help='with --build: also the print, at this scale')
+    ap.add_argument('--dpi', type=float, default=None, help='with --build: replay print for this printer resolution')
+    ap.add_argument('--fit', default=None, help='with --dpi: paper to fit (letter, a4, b4, legal)')
+    ap.add_argument('--bw', action='store_true', help='with --build: 1-bit black and white print output')
     ap.add_argument('--ref'); ap.add_argument('--panel'); ap.add_argument('--out')
     ap.add_argument('--cols', type=int, default=2); ap.add_argument('--rows', type=int, default=3)
     a = ap.parse_args()
-    review(a.script, a.build, a.scale, a.ref, a.panel, a.out, a.cols, a.rows)
+    review(a.script, a.build, a.scale, a.ref, a.panel, a.out, a.cols, a.rows,
+           cached=a.cached, dpi=a.dpi, fit=a.fit, bw=a.bw)
 
 
 if __name__ == '__main__':

@@ -7,6 +7,7 @@ scale. Classic tones: 50-65 lpi. On a screen-size draft (8 px/mm) 27-42 lpi read
 """
 import numpy as np
 
+from . import cache
 from .settings import configurable
 
 _LUT = {}
@@ -120,15 +121,15 @@ def noise_screen(level, shape, px_per_mm, grain_mm=0.12, seed=0):
 
 @configurable('tone')
 def tone(sheet, mask=None, level=0.3, lpi=42.0, angle=45.0, kind='dot', phase=(0.0, 0.0), mode='ink', seed=0,
-         grain_mm=0.12, soft_mm=0.0):
+         grain_mm=0.12, soft_mm=0.0, stipple_mm=0.3):
     """Lay screentone over `mask` on the sheet.
 
     level -- a number, or an array at base resolution (a gradient or a tone map); a tuple (lo, hi, (x0, y0),
              (x1, y1)) makes a linear gradient from lo at the first point to hi at the second.
     kind  -- 'dot', 'line', 'noise' or 'stipple'. For 'line', angle is the direction the lines step across:
              angle=90 gives horizontal lines (still water), angle=0 vertical ones. 'stipple' is pen stipple:
-             round dots spread evenly but without a grid (blue noise); grain_mm is then the dot spacing
-             (0.25-0.35 mm reads like hand stipple; the 0.12 default is taken as 0.3).
+             round dots spread evenly but without a grid (blue noise); stipple_mm is the dot spacing
+             (0.2-0.35 mm reads like hand stipple; passing grain_mm != 0.12 also sets it for compatibility).
     mode  -- 'ink' lays the tone; 'white' scrapes tone and ink away (tone scratching for highlights).
     soft_mm -- 0 = a hard edge, cut with a knife. Above 0 the tone fades out toward the mask's edge over this
              many mm (a soft shadow, like gradation tone).
@@ -141,31 +142,42 @@ def tone(sheet, mask=None, level=0.3, lpi=42.0, angle=45.0, kind='dot', phase=(0
         lvl_arg = {'file': sheet._save_array(level.astype(np.float32), 'level')}
     else:
         lvl_arg = float(level)
+    stip_arg = None
+    if kind == 'stipple':
+        # prefer explicit stipple_mm (or [tone] stipple_mm); fall back to legacy grain_mm override when != 0.12
+        stip_arg = stipple_mm if stipple_mm != 0.3 else (grain_mm if grain_mm != 0.12 else stipple_mm)
     sheet._log({'op': 'tone', 'mask': sheet._arg_mask(mask, 'tonemask'), 'level': lvl_arg, 'lpi': lpi,
                 'angle': angle, 'kind': kind, 'phase': list(phase), 'mode': mode, 'seed': seed,
-                'grain_mm': grain_mm, **({'soft_mm': soft_mm} if soft_mm else {})})
+                'grain_mm': grain_mm,
+                **({'soft_mm': soft_mm} if soft_mm else {}),
+                **({'stipple_mm': stip_arg} if stip_arg is not None else {})})
     sheet._n += 1
     sheet.stats['tones'] += 1
-    _tone(sheet, mask, level, lpi, angle, kind, phase, mode, seed, grain_mm, soft_mm)
+    _tone(sheet, mask, level, lpi, angle, kind, phase, mode, seed, grain_mm, soft_mm, stip_arg)
 
 
-def _level_array(sheet, level):
+def _level_array(sheet, level, region=None):
     if isinstance(level, dict) and 'gradient' in level:
         level = tuple(level['gradient'])
     if isinstance(level, tuple) and len(level) == 4:
         lo, hi, (x0, y0), (x1, y1) = level
-        Y, X = np.mgrid[0:sheet.H, 0:sheet.W].astype(np.float32)
+        ry0, ry1, rx0, rx1 = (0, sheet.H, 0, sheet.W) if region is None else region
+        Y, X = np.mgrid[ry0:ry1, rx0:rx1].astype(np.float32)
         X /= sheet.k
         Y /= sheet.k
         dx, dy = x1 - x0, y1 - y0
         t = np.clip(((X - x0) * dx + (Y - y0) * dy) / max(dx * dx + dy * dy, 1e-9), 0, 1)
         return lo + (hi - lo) * t
     if isinstance(level, np.ndarray):
-        return sheet.raster(level)
+        a = sheet.raster(level)
+        if region is not None:
+            ry0, ry1, rx0, rx1 = region
+            return a[ry0:ry1, rx0:rx1]
+        return a
     return float(level)
 
 
-def _tone(sheet, mask, level, lpi, angle, kind, phase, mode, seed, grain_mm, soft_mm=0.0):
+def _tone(sheet, mask, level, lpi, angle, kind, phase, mode, seed, grain_mm, soft_mm=0.0, stipple_mm=None):
     m = sheet.mask(mask)
     win = getattr(sheet, '_win', None)
     if win is not None:                                  # quick-try window: only that part of the mask
@@ -176,17 +188,16 @@ def _tone(sheet, mask, level, lpi, angle, kind, phase, mode, seed, grain_mm, sof
         ys, xs = np.nonzero(m > 0.001)
     if len(ys) == 0:
         return
-    y0, y1, x0, x1 = ys.min(), ys.max() + 1, xs.min(), xs.max() + 1
-    lv = _level_array(sheet, level)
-    if isinstance(lv, np.ndarray):
-        lv = lv[y0:y1, x0:x1]
+    y0, y1, x0, x1 = int(ys.min()), int(ys.max()) + 1, int(xs.min()), int(xs.max()) + 1
+    lv = _level_array(sheet, level, region=(y0, y1, x0, x1))
     shape = (y1 - y0, x1 - x0)
     if soft_mm and soft_mm > 0:
         lv = lv * _edge_fade(m[y0:y1, x0:x1], soft_mm * sheet.ppm)
     if kind == 'noise':
         cov = _noise_region(sheet, lv, grain_mm, seed, y0, y1, x0, x1)
     elif kind == 'stipple':
-        cov = _stipple_region(sheet, lv, 0.3 if grain_mm == 0.12 else grain_mm, seed, y0, y1, x0, x1)
+        spacing = stipple_mm if stipple_mm is not None else (0.3 if grain_mm == 0.12 else grain_mm)
+        cov = _stipple_region(sheet, lv, spacing, seed, y0, y1, x0, x1)
         if getattr(sheet, 'snap_screens', False):
             cov = (cov >= 0.5).astype(np.float32)
     else:
@@ -223,13 +234,8 @@ def _noise_region(sheet, lv, grain_mm, seed, y0, y1, x0, x1):
 _BLUE = {}
 
 
-def blue_noise(n=32, sigma=1.5):
-    """An n x n rank matrix (0..1) whose first k points of any count are spread evenly (void and cluster).
-
-    Each next point goes where the points so far are thinnest (lowest Gaussian energy, wrapping round the tile),
-    so any level picks an even subset: no clumps and no holes, unlike white noise."""
-    if (n, sigma) in _BLUE:
-        return _BLUE[(n, sigma)]
+@cache.disk
+def _blue_noise_build(n, sigma):
     from scipy import ndimage as nd
     rng = np.random.default_rng(12345)
     on = np.zeros((n, n), bool)
@@ -242,8 +248,18 @@ def blue_noise(n=32, sigma=1.5):
         rank[y, x] = (i + 0.5) / (n * n)
         imp = np.zeros((n, n)); imp[y, x] = 1.0
         energy = energy + nd.gaussian_filter(imp, sigma, mode='wrap')
-    _BLUE[(n, sigma)] = rank
     return rank
+
+
+def blue_noise(n=32, sigma=1.5):
+    """An n x n rank matrix (0..1) whose first k points of any count are spread evenly (void and cluster).
+
+    Each next point goes where the points so far are thinnest (lowest Gaussian energy, wrapping round the tile),
+    so any level picks an even subset: no clumps and no holes, unlike white noise."""
+    key = (int(n), float(sigma))
+    if key not in _BLUE:
+        _BLUE[key] = _blue_noise_build(*key)
+    return _BLUE[key]
 
 
 def _hash01(a, b, salt):
@@ -294,15 +310,24 @@ def _stipple_render(t, y0, y1, x0, x1, s, r0, seed):
     return cov
 
 
+@cache.disk
+def _stipple_calibration_build(s_key, r0_ratio):
+    s = float(s_key)
+    r0 = float(r0_ratio) * s
+    ts = np.linspace(0, 2, 41, dtype=np.float32)
+    n = int(max(8 * 32 * s / 8, 96))
+    cov = [float(_stipple_render(t, 0, n, 0, n, s, r0, 0).mean()) if t > 0 else 0.0 for t in ts]
+    cov = np.maximum.accumulate(np.array(cov, np.float32))
+    return ts, cov
+
+
 def _stipple_calibration(s, r0):
     """Coverage as a function of the stipple parameter, measured once per dot spacing (in px, rounded)."""
-    key = round(float(s), 2)
+    s_key = round(float(s), 2)
+    r0_ratio = round(float(r0) / max(float(s), 1e-6), 4)
+    key = (s_key, r0_ratio)
     if key not in _STIP_CAL:
-        ts = np.linspace(0, 2, 41, dtype=np.float32)
-        n = int(max(8 * 32 * s / 8, 96))
-        cov = [float(_stipple_render(t, 0, n, 0, n, s, r0, 0).mean()) if t > 0 else 0.0 for t in ts]
-        cov = np.maximum.accumulate(np.array(cov, np.float32))
-        _STIP_CAL[key] = (ts, cov)
+        _STIP_CAL[key] = _stipple_calibration_build(s_key, r0_ratio)
     return _STIP_CAL[key]
 
 

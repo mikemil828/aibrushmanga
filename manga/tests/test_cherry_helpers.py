@@ -1,6 +1,5 @@
 """Checks for the helpers taken from the cherry-blossom panel: reserve, round_iris, blossom, texture, prep colour
 helpers, marks, variants, animate order."""
-import os
 import shutil
 
 import numpy as np

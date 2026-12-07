@@ -14,31 +14,20 @@ cached on disk between runs (manga.cache); with it most of a quick run is the dr
 rebuild (manga.build --cached) before a print or a final.
 """
 import argparse
-import importlib.util
 import os
-import sys
 
 from . import tools
 
 
-def _page_box(script, box, ref_box):
-    script = os.path.abspath(script)
-    here = os.path.dirname(script)
-    sys.path.insert(0, here)
-    cwd = os.getcwd(); os.chdir(here)
-    try:
-        spec = importlib.util.spec_from_file_location('_quick_paste', script)
-        mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
-    finally:
-        os.chdir(cwd); sys.path.remove(here)
-    return tuple(int(round(v)) for v in (box or mod.FR.page_box(ref_box)))
-
-
-def paste(script, panel, new, box, ref_box, zoom=1):
+def paste(script, panel, new, box, ref_box, zoom=1, mod=None):
     """Paste a quick() result into the panel image `panel`, keeping the old one as <panel>.before.png."""
     from PIL import Image
-    pb = tuple(box) if box else _page_box(script, None, ref_box)
+    if box is not None:
+        pb = tuple(int(round(v)) for v in box)
+    else:
+        if mod is None:
+            mod, _ = tools.load_script(script, '_quick_paste_')
+        pb = tuple(int(round(v)) for v in mod.FR.page_box(ref_box))
     old = Image.open(panel).convert('RGB')
     stem, ext = os.path.splitext(panel)
     old.save(stem + '.before' + ext)
@@ -68,9 +57,10 @@ def main():
     box = tuple(int(round(v)) for v in a.box) if a.box else None
     if not (a.out or a.paste):
         ap.error('give --out or --paste')
-    new = tools.quick(a.script, box=box, ref_box=a.ref_box, zoom=a.zoom, seed=a.seed, fast=a.fast)
+    mod, here = tools.load_script(a.script, '_quick_')
+    new = tools.quick(a.script, box=box, ref_box=a.ref_box, zoom=a.zoom, seed=a.seed, fast=a.fast, mod=mod)
     if a.paste:
-        paste(a.script, a.paste, new, box, a.ref_box, a.zoom)
+        paste(a.script, a.paste, new, box, a.ref_box, a.zoom, mod=mod)
         if not a.out:
             return
     if not a.old:
@@ -79,16 +69,6 @@ def main():
         return
     # old | new | reference for the same area: paste the try into a copy of the old panel, then cut all three
     from PIL import Image
-    script = os.path.abspath(a.script)
-    here = os.path.dirname(script)
-    sys.path.insert(0, here)
-    cwd = os.getcwd(); os.chdir(here)
-    try:
-        spec = importlib.util.spec_from_file_location('_quick_frame', script)
-        mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
-    finally:
-        os.chdir(cwd); sys.path.remove(here)
     pb = box or mod.FR.page_box(a.ref_box)
     rb = a.ref_box or tuple(mod.FR.to_ref(pb[0], pb[1]) + mod.FR.to_ref(pb[2], pb[3]))
     old = Image.open(a.old).convert('RGB')

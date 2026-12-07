@@ -356,7 +356,6 @@ def test_replay_for_a_printer(tmp_path):
 
 
 def test_pencil_layer_never_reaches_ink_or_print(tmp_path):
-    from PIL import Image
     from manga import replay as rp
     j = tmp_path / 's.jsonl'
     sh = Sheet(200, 160, px_per_mm=8.0, journal=str(j))
@@ -540,7 +539,7 @@ def test_frame_inverse_and_review_sheets(tmp_path):
 
 
 def test_quick_and_build_run_a_drawing_script(tmp_path):
-    import subprocess, sys, os
+    import os
     script = tmp_path / 'tiny.py'
     root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     script.write_text(f'''import sys
