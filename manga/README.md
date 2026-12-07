@@ -160,7 +160,7 @@ strength, lines can come off the edge of their tone, and outlines traced in many
 |-|-|
 | `Sheet` | One ink-coverage buffer on paper. `stroke`, `fill` (solid black), `apply` (a precomputed layer), `clip` (panels, nestable), `png`. `mode='white'` turns any of these into white-out. `only(box)` makes the sheet work inside one box alone, for quick tries. `reserve(mask)` marks an area a hand-drawn part owns, and `trace.ink_line_art` leaves it alone afterwards. |
 | `pens` | `g_pen` (thin at rest, flares under pressure), `saji`, `maru` (hairline), `brush` (rough edge, runs dry at the tail), `fineliner`, `marker`, `white`. Widths are in mm, and the entry and exit taper is automatic. Make your own with `Pen(...)` or `PENS['g_pen'].with_(max_mm=1.2)`. |
-| `hatch` | Hatching and cross-hatching driven by a darkness map. Layers add directions only where the tone gets darker. Lines are hand-length pen strokes with small gaps and overlaps. `field=` bends them along a direction map. |
+| `hatch` | Hatching and cross-hatching driven by a darkness map. Layers add directions only where the tone gets darker. Lines are hand-length pen strokes with small gaps and overlaps. `field=` bends them along a direction map while keeping spacing even. |
 | `tone` | Screentone: `kind='dot'`, `'line'`, `'noise'` (sand) or `'stipple'` (pen stipple: evenly spread blue-noise dots, `stipple_mm` = dot spacing, 0.2–0.35 mm; coverage matches the level). `level` is a number, an array, or a gradient tuple. The grid is fixed to the sheet, so pieces cut from the same tone line up. `lpi` is physical: 50–65 for print, 27–42 for screen-size drafts. `mode='white'` scratches tone away. |
 | `effects` | `focus_lines`, `speed_lines`, `flash`, `layout` (panel grid with manga gutters and slanted edges), `border`, `caption` (`vertical=True` for Japanese *tategaki*), `balloon` (`oval`, `thought`, `shout`, `whisper` speech balloons with curved/bubble tails and horizontal or vertical Japanese lettering), `halo`, `ink_visible` (a line inked only where it lies on a visible region, split into runs, stubs dropped; `geom.visible_runs` gives the runs). |
 | `geom` | Geometry helpers for strokes and contours: `catmull` (spline smoothing), `resample`, `arclen`, `normals`, `simplify`, `smooth_noise`, `visible_runs`. |
@@ -421,7 +421,6 @@ about 5 s on four cores (about 9 s on one). The tests share no state, so any wor
 
 - Real photos are not supported yet (planned for later).
 - Figures traced from a reference are the weak point. Contours come from colour classes plus an XDoG line map, so faces and hands read as shapes, not as drawn anatomy. A real inker simplifies far more.
-- Hatching follows straight rows, or a direction field without spacing control, so curved hatching can bunch up.
 - Without a reference image, figures have to be built from hand-placed coordinates and come out stiff and
   simplified; detailed characters, hands and dynamic poses need a reference.
 - Lettering supports captions and speech balloons (`effects.caption`, `effects.balloon`) with horizontal or
