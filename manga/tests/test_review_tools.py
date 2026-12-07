@@ -210,3 +210,45 @@ def test_unified_cli_dispatch(capsys):
         mcli.main(['build', '--help'])
     assert exc.value.code == 0
     assert '--bw' in capsys.readouterr().out
+
+
+def test_review_picks_up_check_zones_from_script(tmp_path, monkeypatch, capsys):
+    import sys
+    import numpy as np
+    from manga import checks as mchecks, review as mreview
+
+    ref = Image.new('RGB', (120, 120), (128, 128, 128))
+    ImageDraw.Draw(ref).rectangle([0, 0, 120, 59], fill=(230, 230, 230))   # 0.90 night sky
+    ImageDraw.Draw(ref).rectangle([20, 80, 50, 105], fill=(245, 245, 245)) # real highlight
+    ref.save(tmp_path / 'ref.png')
+    script = tmp_path / 'panel.py'
+    script.write_text(
+        "import sys\nsys.path.insert(0, %r)\nimport numpy as np\n"
+        "from manga import Sheet, Frame, tone\n"
+        "W, H = 120, 120\nFR = Frame((W, H), (W, H), (0, 0), 1.0)\n"
+        "CHECK_ZONES = [{'name': 'night sky', 'box': (0, 0, 120, 60), 'paper': 0.94}]\n"
+        "def CHECK_IGNORE():\n"
+        "    m = np.zeros((H, W), bool)\n    m[100:, :] = True\n    return m\n"
+        "def draw(sh):\n"
+        "    top = np.zeros((H, W), bool); top[:60, :] = True\n"
+        "    mid = np.zeros((H, W), bool); mid[60:, :] = True\n"
+        "    mid[80:105, 20:50] = False\n"
+        "    tone(sh, top, level=0.15, kind='stipple')\n"
+        "    tone(sh, mid, level=0.50, kind='stipple')\n"
+        "if __name__ == '__main__':\n"
+        "    sh = Sheet(W, H, px_per_mm=8.0, seed=1, journal=sys.argv[1] if len(sys.argv) > 1 else None)\n"
+        "    draw(sh)\n    sh.png('panel.png')\n    sh.close()\n" % os.getcwd())
+    r1 = mreview.review(str(script), build=True, cols=1, rows=1)
+    rep = open(os.path.join(r1, 'report.txt')).read()
+    assert 'Zone overrides: night sky: paper=0.94' in rep
+    assert 'Paper share' not in rep
+
+    # Verify CLI --script= also loads CHECK_ZONES and CHECK_IGNORE
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(sys, 'argv', ['checks', 'panel.png', 'ref.png', '--script=panel.py'])
+    mchecks.main()
+    out = capsys.readouterr().out
+    assert '- Zone overrides: night sky: paper=0.94' in out
+    assert not any('Paper share' in ln for ln in out.splitlines())
+    assert np.isfinite(mchecks.ink_value('panel.png')).all()
+

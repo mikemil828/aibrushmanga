@@ -12,9 +12,11 @@ It is a fork of [neokrasav4ik/aibrush](https://github.com/neokrasav4ik/aibrush),
 The manga engine lives in `manga/` next to the original oil engine in `движок/`, which is kept unchanged and synced
 from upstream (see [The original oil engine](#the-original-oil-engine-upstream) below).
 
-**Start here:** [`manga/README.md`](manga/README.md) has the quick start, every tool, and the workflow that has worked.
-Requires Python 3.10+, NumPy, SciPy and Pillow (`pip install -r requirements.txt`). Run the tests with
-`python3 -m pytest manga/tests -q`.
+**Start here:** [`manga/README.md`](manga/README.md) has the quick start and module index, and
+[`manga/WORKFLOW.md`](manga/WORKFLOW.md) has the 44-point workflow learned from every example. Requires Python 3.10+,
+NumPy, SciPy and Pillow (`pip install -e .`, `pip install -e ".[dev]"` for tests/linting, or
+`pip install -r requirements.txt`); CLI tools run as either `manga <tool>` (`manga --help`) or `python3 -m manga.<tool>`.
+Run the fast test suite with `python3 -m pytest manga/tests -q`.
 
 > **Give it a reference image.** The engine is at its best working from a drawing or illustration you supply (your
 > own art, or art you have the rights to): shapes, materials and lines come from the reference, and the inker's
@@ -24,8 +26,9 @@ Requires Python 3.10+, NumPy, SciPy and Pillow (`pip install -r requirements.txt
 
 - **Pens.** G-pen, saji, maru (hairline), brush, fineliner, marker and white, with widths in millimetres and
   automatic entry and exit taper. Make your own with `Pen(...)`.
-- **Tone and hatching.** Dot, line and sand screentone fixed to the sheet's grid, flat or graded, with hard or soft
-  edges; hatching and cross-hatching driven by a darkness map, optionally bent along a direction field.
+- **Tone and hatching.** Dot, line, sand and blue-noise stipple screentone fixed to the sheet's grid, flat or graded,
+  with hard or soft edges; hatching and cross-hatching driven by a darkness map, including evenly spaced curved
+  streamlines along a direction field (`field=`).
 - **Effects and pages.** Focus lines, speed lines, flash, halos, panel layouts with manga gutters and slanted edges,
   borders, speech balloons (`oval`, `thought`, `shout`, `whisper` with tails) and captions in horizontal or vertical
   Japanese *tategaki* (bundled open fonts for dialogue, sound effects, Japanese and handwritten notes).
@@ -43,9 +46,11 @@ Requires Python 3.10+, NumPy, SciPy and Pillow (`pip install -r requirements.txt
 - **Your own style.** Line weight, hatching, tone, eyes, effects and more have defaults in
   `manga/settings.default.toml`; put your changes in `manga/settings.local.toml`, which git ignores, so a pull never
   overwrites them.
-- **Review tools.** Draw one area of a page in a fraction of the time (`python -m manga.quick`), build a page and
-  its print together (`python -m manga.build`), and put drawing and reference side by side (`tools.compare`,
-  `tiles`, `trio`, `pin`, `before_after`), or ask which call drew a given pixel (`tools.owners`).
+- **Review tools.** Iterate on one area in a fraction of the time (`manga quick --fast`), build a page and print
+  together (`manga build`), run one-command review rounds (`manga review`) with `manga checks` (black/paper shares,
+  local contrast grid, bare cuts, and per-zone `CHECK_ZONES` / `CHECK_IGNORE` overrides), verify regressions
+  (`manga gallery check`), compare crops (`tools.compare`, `tiles`, `trio`, `pin`, `before_after`), or ask which call
+  drew a given pixel (`tools.owners`).
 
 ### Style rules it follows
 
@@ -79,6 +84,24 @@ All in `manga/examples/`, each with its own README:
 Every pull request merged into `main` gets a GitHub release (patch bump by default; label a PR `release:minor`,
 `release:major` or `release:skip` to change that). See [Releases](https://github.com/mikemil828/aibrushmanga/releases).
 
+- **2026-12-07, zone-aware check overrides and workflow doc.** Added `checks.zone_maps` and per-zone `zones=` /
+  `ignore=` overrides (`paper`, `black`, `ignore`, `ignore_black`, `ignore_paper`) to `checks.value_report`,
+  `checks.value_grid`, `checks.report`, and `checks --script=`, with automatic `CHECK_ZONES` / `CHECK_IGNORE`
+  pickup in `manga.review` (workflow lesson #41); split the 44-point workflow out of `manga/README.md` into
+  `manga/WORKFLOW.md`.
+- **v0.1.27, 2026-12-07, evenly spaced curved hatching (#33).** Rewrote `field=` in `manga.hatch` with Jobard-Lefer
+  evenly spaced streamlines (RK2 tracing + spatial occupancy grid), hand-length stroke splitting, and multi-layer
+  cross-hatching offset along the field, keeping spacing even through curved fields without bunching or diverging.
+- **v0.1.26, 2026-12-07, speech balloons and vertical Japanese lettering (#32).** Added `effects.balloon` (`oval`,
+  `thought`, `shout`, `whisper` styles with curved tapered or bubble tails, journal replay, and `animate --order
+  lines` support) and vertical Japanese *tategaki* layout (`vertical=True` in `effects.caption` and
+  `effects.balloon`, right-to-left columns with vertical/rotated punctuation).
+- **v0.1.25, 2026-12-07, cleanup, packaging, unified CLI and CI (#31).** Added `pyproject.toml` (`pip install -e .`,
+  `pip install -e ".[dev]"`), unified `manga <subcommand>` CLI (`manga/__main__.py`), `ruff` linting and Python
+  3.10–3.12 CI matrix, shared script-loading helpers in `manga.tools`, single-pass `checks.line_mask` replay, faster
+  region-scoped tone gradients, and explicit `stipple_mm` vs legacy `grain_mm` replay compatibility.
+- **2026-12-05, Gemini agent guide (#30).** Added `GEMINI.md` covering repository boundaries, architecture, house style
+  rules, and everyday commands.
 - **v0.1.23, 2026-12-04, neon city street (#10).** A rainy shopping street at night (`examples/neon_city/`), drawn
   from a reference redrawn in the published-manga look. New `manga.city`: `ruled_lines` and `rule` (building edges
   read off the reference and inked ruler-straight toward the vanishing point), `glow` (neon tubes on a toned face),
@@ -87,7 +110,7 @@ Every pull request merged into `main` gets a GitHub release (patch bump by defau
   reference is black), `manga.cache` (slow reference analysis cached on disk), `manga.quick --fast` (one area in
   about 15 s), `checks.ink_value` and `checks.value_grid` (values measured in ink, cell by cell against the
   reference), and workflow points 42-44.
-- **v0.1.22, 2026-12-04, workflow lessons (#28).** Points 35-41 in `manga/README.md` from the samurai duel: audit the
+- **v0.1.22, 2026-12-04, workflow lessons (#28).** Points 35-41 in `manga/WORKFLOW.md` from the samurai duel: audit the
   reference first, generate references for hard parts in round 1, name a fault before fixing it, read each round at
   viewing size.
 - **v0.1.19, 2026-12-04, samurai duel (#18).** A tall night panel drawn from a screened ComfyUI reference and its colour original

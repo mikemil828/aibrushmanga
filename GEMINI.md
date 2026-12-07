@@ -11,7 +11,7 @@
 ## Read before drawing
 
 1. Read the **"Advice to whoever paints with aibrush after me"** section in `CLAUDE.md`: decide first in writing, treat every stroke as an artistic decision (not pixel-matching error minimization), test on fragments first, and review honestly at viewing size.
-2. Read **`manga/README.md`** for the full module index, house style, and the 44-point workflow learned from existing examples.
+2. Read **`manga/README.md`** for the full module index and house style, and **`manga/WORKFLOW.md`** for the 44-point workflow learned from existing examples.
 
 ## Core architecture
 

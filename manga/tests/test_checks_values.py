@@ -108,3 +108,119 @@ def test_tone_gradient_region_matches_full_sheet():
     full = mt._level_array(sh, grad)
     sub = mt._level_array(sh, grad, region=(50, 140, 80, 210))
     assert np.array_equal(sub, full[50:140, 80:210])
+
+
+def test_value_report_zone_paper_override_silences_night_bg_noise():
+    # Night sky sits at 0.90 (above default paper=0.85) so default warns about missing bare paper,
+    # even though the real highlight sits in the foreground at 0.95.
+    ref = np.full((120, 160), 0.50, np.float32)
+    ref[:60, :] = 0.90
+    ref[75:105, 95:135] = 0.96
+    drawn = np.full_like(ref, 0.50)
+    drawn[:60, :] = 0.85                                               # intentional soft tone, not paper
+    drawn[75:105, 95:135] = 0.99                                       # real highlight matches ref
+
+    base = checks.value_report(drawn, ref, sigma=1.0)
+    assert any('Paper share' in n or 'bare paper' in n or 'highlights' in n for n in base['notes'])
+
+    zones = [{'name': 'night sky', 'box': (0, 0, 160, 60), 'paper': 0.94, 'note': 'PAPER_BG=0.94'}]
+    zoned = checks.value_report(drawn, ref, sigma=1.0, zones=zones)
+    assert not any('Paper share' in n for n in zoned['notes'])
+    assert not zoned['too_white_boxes']
+    assert zoned['zone_notes'] == ['night sky: paper=0.94, PAPER_BG=0.94']
+
+    # paper=1.0 forbids bare paper without the -0.08 slack (0.94 in ref still fails if drawn is bare paper)
+    drawn_white = drawn.copy()
+    drawn_white[10:45, 20:80] = 1.0
+    strict = checks.value_report(drawn_white, ref, sigma=1.0, min_area=50,
+                                 zones=[{'box': (0, 0, 160, 60), 'paper': 1.0}])
+    assert strict['too_white_boxes']
+
+
+def test_value_report_zone_black_and_ignore_overrides():
+    import pytest
+    from manga import Frame
+
+    ref = np.full((120, 120), 0.50, np.float32)
+    ref[10:50, 10:50] = 0.03                                           # near-black ref (inside default black=0.08)
+    ref[70:110, 70:110] = 0.50
+    drawn = ref.copy()
+    drawn[10:50, 10:50] = 0.0                                          # solid black drawn where stipple was expected
+    drawn[70:110, 70:110] = 0.0                                        # stray solid black in midtone
+
+    # black=0.0 forbids solid black even where ref is 0.03 (no +0.06 slack)
+    no_blk = checks.value_report(drawn, ref, sigma=1.0, min_area=50,
+                                 zones=[{'name': 'stipple', 'box': (0, 0, 60, 60), 'black': 0.0},
+                                        {'box': (60, 60, 120, 120), 'ignore_paper': True}])
+    assert no_blk['too_black'][20:40, 20:40].all()
+    assert no_blk['too_black'][80:100, 80:100].all()
+
+    # ignore_black suppresses black warnings on the stray block while ignore_paper suppresses only white
+    drawn[70:110, 10:50] = 1.0                                         # bare paper on midtone
+    partial = checks.value_report(
+        drawn, ref, sigma=1.0, min_area=50,
+        zones=[{'mask': [(60, 60), (120, 60), (120, 120), (60, 120)], 'ignore_black': True},
+               {'box': (0, 60, 60, 120), 'ignore_paper': True},
+               {'box': (0, 0, 60, 60), 'ignore': True}],
+    )
+    assert not partial['too_black_boxes']
+    assert not partial['too_white_boxes']
+    assert abs(partial['ignored_share'] - 0.25) < 0.02
+
+    # Page-sized ignore mask cropped by Frame + painter's order on zone_maps
+    fr = Frame((120, 120), (120, 120), (20, 10), 1.0)
+    page_drawn = np.ones((150, 160), np.float32) * 0.5
+    page_drawn[10:130, 20:140] = drawn
+    page_mask = np.zeros((150, 160), bool)
+    page_mask[10:70, 20:140] = True                                    # top half of ref
+    page_mask[70:130, 80:140] = True                                   # bottom-right quadrant of ref
+    masked = checks.value_report(page_drawn, ref, frame=fr, sigma=1.0, min_area=50, ignore=page_mask,
+                                 zones=[{'box': (0, 60, 60, 120), 'ignore_paper': True}])
+    assert not masked['too_black_boxes'] and not masked['too_white_boxes']
+
+    bmap, pmap, _, _, _, _ = checks.zone_maps(
+        (40, 40),
+        zones=[{'paper': 0.95}, {'box': (10, 10, 20, 20), 'paper': 0.70, 'black': 0.02}],
+    )
+    assert np.allclose(pmap[0, 0], 0.95) and np.allclose(pmap[15, 15], 0.70)
+    assert np.allclose(bmap[15, 15], 0.02)
+
+    all_ign = checks.value_report(drawn, ref, sigma=1.0, ignore=np.ones_like(ref, bool))
+    assert all_ign['ignored_share'] == 1.0
+    assert all_ign['black_ref'] == 0.0 and all_ign['paper_drawn'] == 0.0
+    assert all_ign['range_ref'] == (0.0, 0.0) and all_ign['range_drawn'] == (0.0, 0.0)
+
+    with pytest.raises(ValueError):
+        checks.zone_maps((20, 20), zones=[{'bogus_key': 1}])
+
+
+def test_value_grid_respects_ignore_mask():
+    ref = np.full((120, 160), 0.5, np.float32)
+    drawn = ref.copy()
+    drawn[60:, 80:] = 0.95                                             # bottom-right cell much lighter
+    g_raw = checks.value_grid(drawn, ref, cols=2, rows=2, sigma=0.5)
+    assert g_raw['value'][1, 1] > 0.3 and any('lighter' in n for n in g_raw['notes'])
+
+    ign = np.zeros_like(ref, bool)
+    ign[60:, 80:] = True
+    g_ign = checks.value_grid(drawn, ref, cols=2, rows=2, sigma=0.5, ignore=ign)
+    assert g_ign['value'][1, 1] == 0.0 and abs(g_ign['value_gap']) < 0.01
+    assert g_ign['notes'] == ['Value and local contrast match the reference cell by cell.']
+
+    vr, _ = checks.report(drawn, ref, outline=False,
+                          zones=[{'name': 'sfx', 'box': (80, 60, 160, 120), 'ignore': True}])
+    assert abs(vr['ignored_share'] - 0.25) < 0.01
+    assert vr['grid']['notes'] == ['Value and local contrast match the reference cell by cell.']
+    assert vr['zone_notes'] == ['sfx: ignored']
+
+    g_all = checks.value_grid(drawn, ref, cols=2, rows=2, sigma=0.5, ignore=np.ones_like(ref, bool))
+    assert g_all['value_gap'] == 0.0 and g_all['contrast_ratio'] == 1.0
+
+    # Non-uniform textured reference with an ignored bright patch still reports contrast_ratio ~ 1.0
+    tex = np.tile([0.35, 0.65], 80)[None, :].repeat(120, axis=0).astype(np.float32)
+    tex_drawn = tex.copy()
+    tex_drawn[60:, 80:] = 1.0
+    g_tex = checks.value_grid(tex_drawn, tex, cols=2, rows=2, sigma=0.5, ignore=ign)
+    assert abs(g_tex['contrast_ratio'] - 1.0) < 0.02
+    assert g_tex['notes'] == ['Value and local contrast match the reference cell by cell.']
+
