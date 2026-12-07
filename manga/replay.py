@@ -35,7 +35,6 @@ PAPERS = {'letter': (215.9, 279.4), 'a4': (210.0, 297.0), 'b4': (257.0, 364.0), 
 def replay(path, scale=1.0, until=None, progress=False, snap=False, on_op=None, ops=None):
     jdir = path + '.d'
     sh = None
-    clips = []
     t0 = time.time()
     with open(path, encoding='utf-8') as f:
         for i, line in enumerate(f):
@@ -68,8 +67,8 @@ def replay(path, scale=1.0, until=None, progress=False, snap=False, on_op=None, 
                 if isinstance(lv, dict) and 'file' in lv:
                     lv = _load_array(jdir, lv['file'])
                 _tone_fn(sh, _mask(jdir, d['mask']), lv, d['lpi'], d['angle'], d['kind'],
-                                tuple(d['phase']), d['mode'], d['seed'], d.get('grain_mm', 0.12),
-                         d.get('soft_mm', 0.0))
+                         tuple(d['phase']), d['mode'], d['seed'], d.get('grain_mm', 0.12),
+                         d.get('soft_mm', 0.0), d.get('stipple_mm'))
             elif op == 'clip':
                 sh._n += 1
                 cm = sh.mask(_mask(jdir, d['mask']))

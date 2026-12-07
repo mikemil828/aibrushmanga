@@ -246,8 +246,9 @@ bow = 0.15                # how much each stroke arcs, like a wrist
 [tone]
 lpi = 42.0                # screen ruling, lines per inch (bigger = finer dots). Print pages: 50-65.
 angle = 45.0              # screen angle, degrees
-kind = "dot"              # "dot", "line" or "noise"
+kind = "dot"              # "dot", "line", "noise" or "stipple"
 grain_mm = 0.12           # grain size of "noise" tone
+stipple_mm = 0.3          # dot spacing of "stipple" tone (0.2-0.35 mm)
 soft_mm = 0.0             # HARD vs SOFT shadows. 0 = hard, knife-cut tone edges (classic manga). Above 0,
                           # tone fades out toward its edge over this many mm (soft, airbrushed shadows).
 

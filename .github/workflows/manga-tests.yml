@@ -2,17 +2,32 @@ name: manga tests
 
 on:
   push:
-    paths: ['manga/**', 'requirements.txt', '.github/workflows/manga-tests.yml']
+    paths: ['manga/**', 'pyproject.toml', 'requirements.txt', '.github/workflows/manga-tests.yml']
   pull_request:
-    paths: ['manga/**', 'requirements.txt', '.github/workflows/manga-tests.yml']
+    paths: ['manga/**', 'pyproject.toml', 'requirements.txt', '.github/workflows/manga-tests.yml']
 
 jobs:
-  test:
+  lint:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: pip install -r requirements.txt pytest pytest-xdist
+      - run: pip install ruff
+      - run: ruff check manga
+
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ['3.10', '3.12']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - run: pip install -e ".[dev]"
+      - run: manga --help
       - run: python -m pytest manga/tests -q -n auto -m "slow or not slow"

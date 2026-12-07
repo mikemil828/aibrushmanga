@@ -157,7 +157,7 @@ Every pull request merged into `main` gets a GitHub release (patch bump by defau
 - **2026-11-27, drawing films (#4).** `python -m manga.animate` turns a journal into an MP4 or GIF.
 - **2026-11-27, the manga engine (#1).** Pens, tone, hatching, effects, panels, journal replay and the pool page.
 
-What it can't do yet (real photos, curved hatching spacing, vertical lettering, moiré checks) is listed at the
+What it can't do yet (real photos, curved hatching spacing, vertical lettering, gradient-safe moiré checks) is listed at the
 end of `manga/README.md`.
 
 ## License

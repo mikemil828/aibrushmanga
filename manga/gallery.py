@@ -131,7 +131,7 @@ def sheet(out, cols=4):
     s.save(out)
 
 
-if __name__ == '__main__':
+def main():
     cmd = sys.argv[1] if len(sys.argv) > 1 else 'check'
     if cmd == 'check':
         sys.exit(1 if check() else 0)
@@ -141,3 +141,7 @@ if __name__ == '__main__':
         sheet(sys.argv[2] if len(sys.argv) > 2 else 'gallery.png')
     else:
         print(__doc__)
+
+
+if __name__ == '__main__':
+    main()

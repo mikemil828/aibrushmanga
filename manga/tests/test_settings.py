@@ -1,8 +1,6 @@
 """User settings (manga/settings.*.toml): shipped defaults change nothing, overrides change only defaults."""
 import inspect
-import json
 import sys
-import warnings
 
 import numpy as np
 import pytest

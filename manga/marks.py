@@ -12,7 +12,6 @@ instruction: drawing his line beats guessing it. Marks are found as coloured pix
   * a line: an open stroke: its centre line in drawing order, simplified, ready for geom.catmull.
 """
 import argparse
-import os
 
 import numpy as np
 from PIL import Image
@@ -82,20 +81,6 @@ def to_ref(marks, frame):
     return res
 
 
-def _load_script(script):
-    import importlib.util, sys
-    script = os.path.abspath(script)
-    here, cwd = os.path.dirname(script), os.getcwd()
-    sys.path.insert(0, here); os.chdir(here)
-    try:
-        spec = importlib.util.spec_from_file_location('_marks_script', script)
-        mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
-    finally:
-        os.chdir(cwd); sys.path.remove(here)
-    return mod
-
-
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('marked')
@@ -103,7 +88,8 @@ def main():
     ap.add_argument('--script', help='a drawing script with FR (its Frame) and W, H: print reference px too')
     ap.add_argument('--tol', type=float, default=2.0, help='simplify lines to this many px')
     a = ap.parse_args()
-    mod = _load_script(a.script) if a.script else None
+    from . import tools
+    mod = tools.load_script(a.script, '_marks_')[0] if a.script else None
     marks = find(a.marked, a.base, size=(mod.W, mod.H) if mod else None, tol=a.tol)
     ref = to_ref(marks, mod.FR) if mod else None
     for i, d in enumerate(marks):

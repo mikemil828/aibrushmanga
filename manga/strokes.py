@@ -100,7 +100,7 @@ def report(journal, cells=(4, 6), areas=None, expect=None, min_n=30):
     return dict(total=tot, by_cell=by_cell, by_area=by_area, flags=flags, notes=notes)
 
 
-if __name__ == '__main__':
+def main():
     if len(sys.argv) < 2:
         print(__doc__); sys.exit(1)
     a = sys.argv[1:]
@@ -109,6 +109,11 @@ if __name__ == '__main__':
     if '--cells' in a:
         r_, c_ = a[a.index('--cells') + 1].split('x'); cells = (int(r_), int(c_))
     if '--areas' in a:
-        areas = {k: tuple(v) for k, v in json.load(open(a[a.index('--areas') + 1])).items()}
+        with open(a[a.index('--areas') + 1], encoding='utf-8') as f:
+            areas = {k: tuple(v) for k, v in json.load(f).items()}
     for n in report(a[0], cells=cells, areas=areas)['notes']:
         print('-', n)
+
+
+if __name__ == '__main__':
+    main()

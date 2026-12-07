@@ -92,7 +92,6 @@ def ink_outline(sheet, mask, pen='g_pen', pressure=(0.35, 0.85), light=(-1.0, -1
         shade = np.clip(0.5 - 0.5 * (nrm @ lv), 0, 1)      # 1 = facing away from light
         shade = nd.gaussian_filter1d(shade, 6, mode='nearest')
         pr = pressure[0] + (pressure[1] - pressure[0]) * shade
-        L = s[-1]
         i = 0
         while i < len(D) - 2:
             seg_len = rng.uniform(0.6, 1.0) * maxL

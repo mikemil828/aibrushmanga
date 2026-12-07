@@ -1,5 +1,4 @@
 """Checks for outline_check, moire_check, manner, flat, strokes, gallery, build cache, quick paste."""
-import json
 import os
 
 import numpy as np
@@ -118,3 +117,96 @@ def test_quick_paste(tmp_path):
     quick.paste(str(tmp_path / 'panel.py'), panel, new, (0, 20, 100, 60), None)
     assert os.path.exists(tmp_path / 'p.before.png')
     assert np.asarray(Image.open(panel).convert('L'))[40, 50] < 100
+
+
+def test_build_bw_print_and_cache_key(tmp_path):
+    (tmp_path / 'panel.py').write_text(
+        "import sys\nsys.path.insert(0, %r)\nfrom manga import Sheet\nsh = Sheet(80, 60, journal=sys.argv[1])\n"
+        "sh.stroke([(5, 30), (75, 30)], pen='g_pen', pressure=0.9)\nsh.close()\n" % os.getcwd())
+    s = str(tmp_path / 'panel.py')
+    pr_bw = mbuild.build(s, dpi=150, bw=True, cached=True)
+    assert Image.open(pr_bw).mode == '1'
+    t_bw = os.path.getmtime(pr_bw)
+    # unchanged cached call reuses the 1-bit print
+    mbuild.build(s, dpi=150, bw=True, cached=True)
+    assert os.path.getmtime(pr_bw) == t_bw
+    # toggling bw=False invalidates the print cache and produces an RGB print
+    pr_rgb = mbuild.build(s, dpi=150, bw=False, cached=True)
+    assert Image.open(pr_rgb).mode == 'RGB'
+
+
+def test_quick_cli_loads_script_once(tmp_path, monkeypatch):
+    import sys
+    from manga import quick
+    counter = tmp_path / 'loads.txt'
+    (tmp_path / 'panel.py').write_text(
+        f"from pathlib import Path\nPath({str(counter)!r}).open('a').write('1')\n"
+        "from manga import Frame\nW, H = 100, 80\nFR = Frame((W, H), (W, H), (0, 0), 1.0)\n"
+        "def draw(sh):\n    sh.stroke([(10, 40), (90, 40)], pen='g_pen', pressure=0.9)\n")
+    Image.new('RGB', (100, 80), 'white').save(tmp_path / 'panel.png')
+    Image.new('RGB', (100, 80), 'white').save(tmp_path / 'ref.png')
+    out = tmp_path / 'trio.png'
+    monkeypatch.setattr(sys, 'argv', [
+        'quick', str(tmp_path / 'panel.py'), '--ref-box', '0', '20', '100', '60',
+        '--paste', str(tmp_path / 'panel.png'), '--old', str(tmp_path / 'panel.png'),
+        '--ref', str(tmp_path / 'ref.png'), '--out', str(out),
+    ])
+    quick.main()
+    assert counter.read_text() == '1'
+    assert out.exists() and (tmp_path / 'panel.before.png').exists()
+
+
+def test_review_rounds_end_to_end(tmp_path):
+    from manga import review as mreview
+    ref = Image.new('RGB', (120, 120), 'white')
+    ImageDraw.Draw(ref).rectangle([30, 30, 90, 90], fill=(80, 80, 80), outline=(0, 0, 0), width=3)
+    ref.save(tmp_path / 'ref.png')
+    script = tmp_path / 'panel.py'
+    script.write_text(
+        "import os, sys\nsys.path.insert(0, %r)\nfrom manga import Sheet, Frame\n"
+        "W, H = 120, 120\nFR = Frame((W, H), (W, H), (0, 0), 1.0)\n"
+        "def draw(sh):\n"
+        "    sh.stroke([(30, 30), (90, 30), (90, 90), (30, 90), (30, 30)], pen='g_pen', pressure=0.8)\n"
+        "    if os.environ.get('FILL'):\n"
+        "        sh.fill([(35, 35), (85, 35), (85, 85), (35, 85)])\n"
+        "if __name__ == '__main__':\n"
+        "    sh = Sheet(W, H, px_per_mm=8.0, seed=1, journal=sys.argv[1] if len(sys.argv) > 1 else None)\n"
+        "    draw(sh)\n    sh.png('panel.png')\n    sh.close()\n" % os.getcwd())
+    r1 = mreview.review(str(script), build=True, cols=1, rows=1)
+    assert os.path.basename(r1) == 'round-1'
+    for name in ('panel.png', 'tile_00.png', 'checks-overlay.png', 'strokes.txt', 'report.txt'):
+        assert os.path.exists(os.path.join(r1, name))
+    # round 2 with a visible change creates previous.png and before-after.png
+    old_env = os.environ.get('FILL')
+    os.environ['FILL'] = '1'
+    try:
+        r2 = mreview.review(str(script), build=True, cols=1, rows=1)
+    finally:
+        if old_env is None:
+            os.environ.pop('FILL', None)
+        else:
+            os.environ['FILL'] = old_env
+    assert os.path.basename(r2) == 'round-2'
+    assert os.path.exists(os.path.join(r2, 'previous.png'))
+    assert os.path.exists(os.path.join(r2, 'before-after.png'))
+
+
+def test_unified_cli_dispatch(capsys):
+    import pytest
+    from manga import __main__ as mcli
+
+    mcli.main(['--help'])
+    out = capsys.readouterr().out
+    assert 'usage: manga' in out and 'build' in out and 'review' in out
+
+    mcli.main(['settings'])
+    assert 'pens in effect' in capsys.readouterr().out
+
+    with pytest.raises(SystemExit) as exc:
+        mcli.main(['not-a-command'])
+    assert exc.value.code == 2
+
+    with pytest.raises(SystemExit) as exc:
+        mcli.main(['build', '--help'])
+    assert exc.value.code == 0
+    assert '--bw' in capsys.readouterr().out

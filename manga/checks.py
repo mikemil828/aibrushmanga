@@ -55,14 +55,16 @@ def ink_value(drawn, paper=None, ink=None):
     is how a round of the city panel went into "fixing" a dot screen that was right. An array is taken as values
     already."""
     from .sheet import PAPER, INK
+    from . import settings
     if hasattr(drawn, 'ink') and hasattr(drawn, 'image'):
         return 1.0 - np.clip(np.asarray(drawn.ink, np.float32), 0, 1)
     rendered = isinstance(drawn, (str, bytes, Image.Image)) or hasattr(drawn, '__fspath__')
     g = _grey(drawn)
     if not rendered:
         return g
-    p = _luma(paper or PAPER)
-    q = _luma(ink or INK)
+    sec = settings.section('sheet')
+    p = _luma(paper if paper is not None else sec.get('paper', PAPER))
+    q = _luma(ink if ink is not None else sec.get('ink', INK))
     return np.clip((g - q) / (p - q), 0, 1).astype(np.float32)
 
 
@@ -444,18 +446,20 @@ def report(drawn, ref, box=None, frame=None, out=None, journal=None, outline=Tru
     """Run the value report, the value grid (kept as vr['grid']) and the cut and outline checks, print the notes, and save an overlay (red: too black, blue: too white, orange: bare cuts)
     when `out` is given. Returns (value_report, blend_check)."""
     vr = value_report(drawn, ref, box=box, frame=frame)
-    bc = blend_check(drawn, box=box, frame=frame, lines=line_mask(journal) if journal else None)
+    lines = line_mask(journal) if journal else None
+    bc = blend_check(drawn, box=box, frame=frame, lines=lines)
     d = ink_value(drawn)
     if frame is not None:
         box = (frame.ox, frame.oy, frame.ox + frame.RW * frame.s, frame.oy + frame.RH * frame.s)
     if box is not None:
-        d = d[int(box[1]):int(box[3]), int(box[0]):int(box[2])]
+        x0, y0, x1, y1 = [int(round(v)) for v in box]
+        d = d[y0:y1, x0:x1]
     vr = dict(vr)
     for k in ('too_black', 'too_white'):
         vr[k + '_page'] = np.asarray(Image.fromarray(vr[k].astype(np.uint8) * 255).resize(
             (d.shape[1], d.shape[0]), Image.NEAREST)) > 0
     if outline:
-        oc = outline_check(drawn, ref, box=box, frame=frame, lines=line_mask(journal) if journal else None)
+        oc = outline_check(drawn, ref, box=box, frame=frame, lines=lines)
         bc = dict(bc, outline=oc, notes=bc['notes'] + oc['notes'])
     vg = value_grid(drawn, ref, box=box, frame=frame)
     vr['grid'] = vg
@@ -471,7 +475,7 @@ def report(drawn, ref, box=None, frame=None, out=None, journal=None, outline=Tru
     return vr, bc
 
 
-if __name__ == '__main__':
+def main():
     if len(sys.argv) < 3:
         print(__doc__)
         sys.exit(1)
@@ -479,3 +483,7 @@ if __name__ == '__main__':
     jr = next((a.split('=', 1)[1] for a in sys.argv[1:] if a.startswith('--journal=')), None)
     bx = tuple(float(v) for v in args[2:6]) if len(args) >= 6 else None
     report(args[0], args[1], box=bx, out='checks-overlay.png', journal=jr)
+
+
+if __name__ == '__main__':
+    main()

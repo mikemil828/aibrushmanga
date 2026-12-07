@@ -65,11 +65,10 @@ def measure(img, px_per_mm=8.0, dark=0.35, min_len_px=6, levels=6):
     # direction: structure tensor of the ink lines
     gs = nd.gaussian_filter(g, 1.2)
     gy, gx = np.gradient(gs)
-    m = ink & (nd.binary_erosion(ink, iterations=1) == False) | ridge
+    m = (ink & ~nd.binary_erosion(ink, iterations=1)) | ridge
     w8 = nd.gaussian_filter(m.astype(np.float32), 1.5)
     Jxx, Jyy, Jxy = (nd.gaussian_filter(a, 6) for a in (gx * gx * w8, gy * gy * w8, gx * gy * w8))
     th = 0.5 * np.arctan2(2 * Jxy, Jxx - Jyy)              # gradient direction
-    coh = np.sqrt((Jxx - Jyy) ** 2 + 4 * Jxy ** 2) / (Jxx + Jyy + 1e-9)
     sel = ridge & (Jxx + Jyy > 1e-8)
     ang = (np.degrees(th[sel]) + 90.0) % 180.0              # stroke runs across the gradient
     ang = (180 - ang) % 180                                  # screen y points down: flip to counter-clockwise
@@ -142,10 +141,14 @@ def compare(sample, drawn, px_per_mm=8.0, **kw):
     return dict(sample=a, drawn=b, notes=notes or ['the drawing sits within the sample\'s manner'])
 
 
-if __name__ == '__main__':
+def main():
     if len(sys.argv) < 2:
         print(__doc__); sys.exit(1)
     dk = float(sys.argv[sys.argv.index('--dark') + 1]) if '--dark' in sys.argv else 0.35
     r = measure(sys.argv[1], dark=dk)
     for n in r['suggest']['notes']:
         print('-', n)
+
+
+if __name__ == '__main__':
+    main()
