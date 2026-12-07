@@ -130,6 +130,73 @@ def test_hatching_is_darker_where_the_tone_is_darker():
     assert sh.ink[20:280, 320:580].mean() > 1.5 * sh.ink[20:280, 20:280].mean()
 
 
+def test_curved_hatching_stays_evenly_spaced_without_bunching():
+    # Radial converging field: lines must stay evenly spaced instead of piling up near the centre
+    sh = blank(400, 400)
+    yy, xx = np.mgrid[:400, :400]
+    r = np.hypot(xx - 200, yy - 200)
+    mask = (r > 20) & (r < 180)
+    field = np.degrees(np.arctan2(yy - 200, xx - 200)).astype(np.float32)
+    n = hatch(sh, np.full((400, 400), 0.6, np.float32), mask=mask, spacing_mm=0.7,
+              layers=((0.2, 0.0),), field=field, seed=1)
+    assert n > 20
+    inner = sh.ink[(r > 28) & (r < 68)].mean()
+    outer = sh.ink[(r > 120) & (r < 170)].mean()
+    assert 0.65 < (inner / max(outer, 1e-6)) < 1.55
+
+    # Circular field: closed loops cover all quadrants evenly without multi-lap over-inking
+    sh2 = blank(360, 360)
+    yy2, xx2 = np.mgrid[:360, :360]
+    dx2, dy2 = xx2 - 180, yy2 - 180
+    r2 = np.hypot(dx2, dy2)
+    field2 = (np.degrees(np.arctan2(dy2, dx2)) + 90.0).astype(np.float32)
+    m2 = r2 < 150
+    n2 = hatch(sh2, np.full((360, 360), 0.6, np.float32), mask=m2, spacing_mm=0.7,
+               layers=((0.2, 0.0),), field=field2, seed=2)
+    assert n2 > 15
+    ring = (r2 > 30) & (r2 < 140)
+    quads = [
+        sh2.ink[ring & (dx2 >= 0) & (dy2 >= 0)].mean(),
+        sh2.ink[ring & (dx2 < 0) & (dy2 >= 0)].mean(),
+        sh2.ink[ring & (dx2 < 0) & (dy2 < 0)].mean(),
+        sh2.ink[ring & (dx2 >= 0) & (dy2 < 0)].mean(),
+    ]
+    assert min(quads) > 0.65 * max(quads)
+    assert sh2.ink[ring].mean() < 0.45
+
+
+def test_curved_hatching_covers_disconnected_islands_and_replays(tmp_path):
+    j = str(tmp_path / 'curved.jsonl')
+    sh = blank(440, 320, journal=j)
+    yy, xx = np.mgrid[:320, :440]
+    m_light = ((xx - 110) ** 2 + (yy - 110) ** 2) < 70 ** 2
+    m_dark = ((xx - 320) ** 2 + (yy - 200) ** 2) < 80 ** 2
+    mask = m_light | m_dark
+    tone_map = np.where(m_light, 0.35, np.where(m_dark, 0.8, 0.0)).astype(np.float32)
+    field = (30.0 * np.sin(xx / 40.0) + 15.0 * np.cos(yy / 50.0)).astype(np.float32)
+    n = hatch(sh, tone_map, mask=mask, spacing_mm=0.7,
+              layers=((0.2, 0.0), (0.55, 75.0)), field=field, seed=3)
+    assert n > 10
+    assert sh.ink[m_light].mean() > 0.04
+    assert sh.ink[m_dark].mean() > 1.4 * sh.ink[m_light].mean()
+    assert sh.ink[~nd.binary_dilation(mask, iterations=4)].max() == 0
+    live = sh.ink.copy()
+    sh.close()
+
+    r1 = replay(j)
+    diff1 = np.abs(r1.ink - live)
+    assert diff1.max() < 0.02 and diff1.mean() < 1e-3
+    r2 = replay(j, scale=2.0)
+    small = r2.ink.reshape(320, 2, 440, 2).mean((1, 3))
+    assert np.abs(nd.gaussian_filter(live, 2) - nd.gaussian_filter(small, 2)).mean() < 0.03
+
+
+def test_curved_hatching_rejects_mismatched_field_shape():
+    sh = blank(200, 150)
+    with pytest.raises(ValueError, match='field must be'):
+        hatch(sh, 0.5, field=np.zeros((10, 10), np.float32))
+
+
 def test_ink_line_art_draws_a_traced_ring_as_strokes():
     yy, xx = np.mgrid[:300, :400]
     r = np.hypot(xx - 200, yy - 150)
