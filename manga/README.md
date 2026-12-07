@@ -162,7 +162,7 @@ strength, lines can come off the edge of their tone, and outlines traced in many
 | `pens` | `g_pen` (thin at rest, flares under pressure), `saji`, `maru` (hairline), `brush` (rough edge, runs dry at the tail), `fineliner`, `marker`, `white`. Widths are in mm, and the entry and exit taper is automatic. Make your own with `Pen(...)` or `PENS['g_pen'].with_(max_mm=1.2)`. |
 | `hatch` | Hatching and cross-hatching driven by a darkness map. Layers add directions only where the tone gets darker. Lines are hand-length pen strokes with small gaps and overlaps. `field=` bends them along a direction map. |
 | `tone` | Screentone: `kind='dot'`, `'line'`, `'noise'` (sand) or `'stipple'` (pen stipple: evenly spread blue-noise dots, `stipple_mm` = dot spacing, 0.2–0.35 mm; coverage matches the level). `level` is a number, an array, or a gradient tuple. The grid is fixed to the sheet, so pieces cut from the same tone line up. `lpi` is physical: 50–65 for print, 27–42 for screen-size drafts. `mode='white'` scratches tone away. |
-| `effects` | `focus_lines`, `speed_lines`, `flash`, `layout` (panel grid with manga gutters and slanted edges), `border`, `caption`, `halo`, `ink_visible` (a line inked only where it lies on a visible region, split into runs, stubs dropped; `geom.visible_runs` gives the runs). |
+| `effects` | `focus_lines`, `speed_lines`, `flash`, `layout` (panel grid with manga gutters and slanted edges), `border`, `caption` (`vertical=True` for Japanese *tategaki*), `balloon` (`oval`, `thought`, `shout`, `whisper` speech balloons with curved/bubble tails and horizontal or vertical Japanese lettering), `halo`, `ink_visible` (a line inked only where it lies on a visible region, split into runs, stubs dropped; `geom.visible_runs` gives the runs). |
 | `geom` | Geometry helpers for strokes and contours: `catmull` (spline smoothing), `resample`, `arclen`, `normals`, `simplify`, `smooth_noise`, `visible_runs`. |
 | `prep` | Measuring a reference photo: `darkness` (lightness, or `mode='value'` so red and blue read as mid-tones), `orientation`, `ink_outline` (inks a shape's contour, heavier on the side away from the light), `xdog_lines` (contour guides for figures), `colour_original` (the colour image a screened reference was made from, lined up with it; `align_offset` checks the fit), `fold_tone` (cloth folds as tone from smooth lightness: the flat lit cloth stays paper). |
 | `prep.ink_contour` | Inks chosen stretches of a shape's edge as hand-length strokes: a ridge where sky meets mountain, a cloud's lit underside, the top of a grove. `keep=` picks the stretches, `style=` varies pen and weight per stretch. |
@@ -424,8 +424,9 @@ about 5 s on four cores (about 9 s on one). The tests share no state, so any wor
 - Hatching follows straight rows, or a direction field without spacing control, so curved hatching can bunch up.
 - Without a reference image, figures have to be built from hand-placed coordinates and come out stiff and
   simplified; detailed characters, hands and dynamic poses need a reference.
-- Lettering is caption boxes with bundled OFL faces chosen by role (`face=`, see `effects.FACES`); speech balloons
-  are drawn per page, and there is no vertical text yet. The Noto JP faces cover JIS X 0208 only.
+- Lettering supports captions and speech balloons (`effects.caption`, `effects.balloon`) with horizontal or
+  vertical Japanese *tategaki*, but does not yet support furigana (ruby) annotations or auto-wrapping text to fit
+  a fixed balloon shape; the bundled Noto JP faces cover JIS X 0208 only.
 - Tone is laid flat. `checks.moire_check` flags beating between dot tones in a print, but it is a first pass: a
   steep tone gradient also ripples, so look at the worst tiles.
 - The noise (sand) tone is only roughly scale-stable, because its grain size is rounded to whole pixels.

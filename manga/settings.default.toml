@@ -294,8 +294,18 @@ size_mm = 3.6             # letter size
 pad_mm = 1.6              # padding inside the box
 box = true
 bold = true
+vertical = false          # true = Japanese vertical lettering (tategaki, columns right-to-left)
 # face = "dialogue"       # role: dialogue, caption, shout, sfx, sfx_outline, sfx_heavy, japanese, japanese_serif,
                           # note, note_light (bundled OFL fonts, see fonts/), or a path to a .ttf; unset = system sans
+
+[effects.balloon]         # speech balloons (oval, thought, shout, whisper)
+size_mm = 3.6             # letter size
+pad_mm = 3.5              # padding between lettering and the balloon wall
+kind = "oval"             # "oval", "thought", "shout" or "whisper"
+vertical = false          # true = Japanese vertical lettering (tategaki, columns right-to-left)
+face = "dialogue"         # role (see fonts/) or path to a .ttf
+width_mm = 0.35           # outline weight
+bold = true
 
 [effects.halo]
 width_mm = 1.2            # white gap cut round a figure on a toned background

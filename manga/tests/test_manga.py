@@ -186,6 +186,62 @@ def test_japanese_text_falls_back_to_a_kana_face():
     assert sh.ink[20:120, 20:250].sum() > 100
 
 
+def test_vertical_japanese_caption_right_to_left_and_replay(tmp_path):
+    j = str(tmp_path / 'vert.jsonl')
+    sh = blank(400, 500, journal=j)
+    # column 0 (right) is tall (7 chars), column 1 (left) is short (2 chars)
+    box = effects.caption(sh, (80, 40), '「待って！」\nはい。', size_mm=4.0, vertical=True)
+    live = sh.ink.copy()
+    sh.close()
+    x0, y0, x1, y1 = [int(round(v)) for v in box]
+    assert (y1 - y0) > (x1 - x0), 'vertical multi-character caption should be taller than wide'
+    mid_x = (x0 + x1) // 2
+    low_y = y0 + int((y1 - y0) * 0.65)
+    # lower portion has ink on the right (long col 0) and bare paper on the left (short col 1)
+    assert live[low_y:y1 - 8, mid_x:x1 - 6].sum() > 30
+    assert live[low_y:y1 - 8, x0 + 6:mid_x - 4].sum() < 5
+    # replays identically at 1x and cleanly at 2x
+    r1 = replay(j)
+    assert np.abs(r1.ink - live).max() < 1e-5
+    r2 = replay(j, scale=2.0)
+    assert r2.ink.shape == (1000, 800) and r2.ink.sum() > 3 * live.sum()
+
+
+def test_speech_balloons_all_kinds_whiteout_clip_and_replay(tmp_path):
+    j = str(tmp_path / 'balloons.jsonl')
+    sh = blank(700, 500, journal=j)
+    # lay a dense dark tone everywhere so we can verify white-out clears balloon interiors
+    tone(sh, np.ones((500, 700), bool), level=0.6, lpi=36)
+    b_oval = effects.balloon(sh, (170, 130), 'HELLO\nWORLD', kind='oval', tail=(250, 230))
+    effects.balloon(sh, (500, 130), 'thinking...', kind='thought', tail=(410, 230), seed=2)
+    effects.balloon(sh, (170, 360), 'WATCH\nOUT!!', kind='shout', face='shout', tail=(270, 460), seed=3)
+    effects.balloon(sh, (500, 360), '「しーっ…」\n静かに！？', kind='whisper', vertical=True,
+                    tail=(420, 450), size_mm=3.6, seed=4)
+    # verify interior around oval center was cleared of the 0.6 background tone (only lettering remains)
+    assert sh.ink[120:140, 160:180].mean() < 0.35
+    # verify bounding box returned in base px covers the center
+    assert b_oval[0] < 170 < b_oval[2] and b_oval[1] < 130 < b_oval[3]
+    live = sh.ink.copy()
+    sh.close()
+
+    # replay at 1x matches live sheet and 2x scales cleanly
+    assert np.abs(replay(j).ink - live).max() < 1e-5
+    big = replay(j, scale=2.0)
+    assert big.ink.shape == (1000, 1400)
+    small = big.ink.reshape(500, 2, 700, 2).mean((1, 3))
+    assert np.abs(nd.gaussian_filter(live, 2) - nd.gaussian_filter(small, 2)).mean() < 0.04
+
+    # clipping: a balloon drawn inside sh.clip(left_half) never leaks into the right half
+    sh_c = blank(300, 200)
+    left = np.zeros((200, 300), bool); left[:, :150] = True
+    with sh_c.clip(left):
+        effects.balloon(sh_c, (150, 100), 'CLIPPED!', radius=(90, 50))
+    assert sh_c.ink[:, 152:].max() == 0
+
+    with pytest.raises(ValueError, match='balloon kind'):
+        effects.balloon(sh_c, (100, 100), 'x', kind='square')
+
+
 # ---------------------------------------------------------------- journal and replay
 
 def _draw_everything(sh):

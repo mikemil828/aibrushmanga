@@ -83,7 +83,13 @@ def replay(path, scale=1.0, until=None, progress=False, snap=False, on_op=None, 
                 effects._border(sh, [tuple(p) for p in d['poly']], d['width_mm'])
             elif op == 'caption':
                 effects.caption(sh, tuple(d['xy']), d['text'], d['size_mm'], d['pad_mm'], d['box'], d['bold'],
-                                d.get('face'))
+                                d.get('face'), d.get('vertical', False))
+            elif op == 'balloon':
+                effects.balloon(sh, tuple(d['center']), d['text'], d['size_mm'], d['pad_mm'], d['kind'],
+                                tuple(d['tail']) if d.get('tail') is not None else None,
+                                d.get('vertical', False), d.get('face', 'dialogue'), d.get('width_mm', 0.35),
+                                tuple(d['radius']) if d.get('radius') is not None else None,
+                                d.get('bold', True), d.get('seed', 0))
             if on_op is not None and sh is not None:
                 on_op(i, op, sh)                        # after each journal line: frames for an animation
             if progress and i % 2000 == 0:

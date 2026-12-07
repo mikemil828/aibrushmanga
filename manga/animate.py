@@ -22,7 +22,7 @@ from PIL import Image
 
 from .replay import replay
 
-HEAVY = ('tone', 'fill', 'apply', 'border', 'caption')
+HEAVY = ('tone', 'fill', 'apply', 'border', 'caption', 'balloon')
 
 
 def pick(work, smalls, n_frames, even=0.5):

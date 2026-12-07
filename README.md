@@ -27,7 +27,8 @@ Requires Python 3.10+, NumPy, SciPy and Pillow (`pip install -r requirements.txt
 - **Tone and hatching.** Dot, line and sand screentone fixed to the sheet's grid, flat or graded, with hard or soft
   edges; hatching and cross-hatching driven by a darkness map, optionally bent along a direction field.
 - **Effects and pages.** Focus lines, speed lines, flash, halos, panel layouts with manga gutters and slanted edges,
-  borders and captions (bundled open fonts for dialogue, sound effects, Japanese and handwritten notes).
+  borders, speech balloons (`oval`, `thought`, `shout`, `whisper` with tails) and captions in horizontal or vertical
+  Japanese *tategaki* (bundled open fonts for dialogue, sound effects, Japanese and handwritten notes).
 - **Working from a reference.** `prep` measures a reference (darkness, orientation, contour lines), `trace` turns
   it into line art and area tones, and `Frame` maps reference pixels onto the page for hand-placed shapes.
 - **Drawn parts.** `face` (brows, layered irises, eye whites, open mouths, closed eyes, blush, gloom, sweat),
@@ -157,7 +158,7 @@ Every pull request merged into `main` gets a GitHub release (patch bump by defau
 - **2026-11-27, drawing films (#4).** `python -m manga.animate` turns a journal into an MP4 or GIF.
 - **2026-11-27, the manga engine (#1).** Pens, tone, hatching, effects, panels, journal replay and the pool page.
 
-What it can't do yet (real photos, curved hatching spacing, vertical lettering, gradient-safe moiré checks) is listed at the
+What it can't do yet (real photos, curved hatching spacing, furigana/ruby, gradient-safe moiré checks) is listed at the
 end of `manga/README.md`.
 
 ## License
