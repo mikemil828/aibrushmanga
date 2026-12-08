@@ -51,9 +51,10 @@ python3 -m pytest manga/tests -q
 python3 -m pytest manga/tests -q -n auto -m "slow or not slow"
 
 # Visual regression gallery (run after changing any drawing helper)
-python3 -m manga.gallery check
+python3 -m manga.gallery check [name ...]
+python3 -m manga.gallery sheet out.png
 # Only after inspecting gallery-diff/ strips and confirming intentional changes:
-python3 -m manga.gallery accept [name]
+python3 -m manga.gallery accept [name ...]
 
 # Fast iteration on one region of a panel script
 python3 -m manga.quick manga/examples/<name>/panel.py --ref-box x0 y0 x1 y1 --out try.png [--old panel.png] [--fast]
@@ -77,7 +78,7 @@ python3 -m manga.strokes page.jsonl
 - **Editing engine code in `manga/`**:
   - Preserve journal format backwards compatibility and scale-invariant replay (`--scale` and `--dpi --bw`).
   - Run `python3 -m pytest manga/tests -q` (and `-m "slow or not slow"` if touching `tone`, `sheet`, `replay`, or `printtest`).
-  - Run `python3 -m manga.gallery check` if changing rendering, pens, tone, hatching, `face`, or `nature`.
+  - Run `python3 -m manga.gallery check` if changing rendering, pens, tone, hatching, `face`, `hair`, `hand`, `effects`, `blossom`, `nature`, or `water`.
 - **Drawing / iterating on a panel**:
   - Test changes on fragments (`tools.fragment` / `manga.quick`) before full builds.
   - End each round with `manga.review`, inspect tiles and viewing-size output, and write an honest weak-spots list.

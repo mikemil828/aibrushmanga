@@ -2,6 +2,7 @@
 import os
 
 import numpy as np
+import pytest
 from PIL import Image, ImageDraw
 
 from manga import Sheet, checks, flat, manner, strokes, gallery, tools
@@ -87,7 +88,29 @@ def test_strokes_report_flags_specks(tmp_path):
 
 
 def test_gallery_is_deterministic_and_matches_baseline():
+    assert len(gallery.FRAGMENTS) == 16
     assert gallery.check() == []
+
+
+def test_gallery_subset_check_and_unknown_name():
+    assert gallery.check(names=['hand', 'blossom']) == []
+    with pytest.raises(KeyError):
+        gallery.check(names=['no-such-fragment'])
+    with pytest.raises(KeyError):
+        gallery.accept(['no-such-fragment'])
+
+
+def test_gallery_sheet_labels(tmp_path):
+    labeled = tmp_path / 'labeled.png'
+    plain = tmp_path / 'plain.png'
+    gallery.sheet(str(labeled), cols=4, labels=True)
+    gallery.sheet(str(plain), cols=4, labels=False)
+    im_l = Image.open(labeled)
+    im_p = Image.open(plain)
+    assert im_l.mode == 'L' and im_p.mode == 'L'
+    assert im_l.size[0] == im_p.size[0]
+    assert im_l.size[1] == im_p.size[1] + 4 * 18
+    assert np.asarray(im_l).min() < 20
 
 
 def test_build_inputs_hash_and_cache(tmp_path):
