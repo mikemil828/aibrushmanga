@@ -730,6 +730,30 @@ HAND_FINGERS = {'thumb': (1, 2, 3, 4), 'index': (5, 6, 7, 8), 'middle': (9, 10, 
                 'little': (17, 18, 19, 20)}
 
 
+def _rot_between(u, v):
+    """Minimal-angle 3D rotation matrix mapping direction `u` to `v`."""
+    u = np.asarray(u, float)
+    v = np.asarray(v, float)
+    lu, lv = float(np.linalg.norm(u)), float(np.linalg.norm(v))
+    if lu < 1e-9 or lv < 1e-9:
+        return np.eye(3)
+    u, v = u / lu, v / lv
+    c = float(np.clip(np.dot(u, v), -1.0, 1.0))
+    if c > 1.0 - 1e-7:
+        return np.eye(3)
+    k = np.cross(u, v)
+    s = float(np.linalg.norm(k))
+    if s < 1e-7:
+        perp = np.array([1.0, 0.0, 0.0]) if abs(u[0]) < 0.9 else np.array([0.0, 1.0, 0.0])
+        ax = np.cross(u, perp)
+        ax /= max(float(np.linalg.norm(ax)), 1e-9)
+        K = np.array([[0.0, -ax[2], ax[1]], [ax[2], 0.0, -ax[0]], [-ax[1], ax[0], 0.0]])
+        return np.eye(3) + 2.0 * (K @ K)
+    k /= s
+    K = np.array([[0.0, -k[2], k[1]], [k[2], 0.0, -k[0]], [-k[1], k[0], 0.0]])
+    return np.eye(3) + K * s + (K @ K) * (1.0 - c)
+
+
 def _capsule(a, b, ra, rb, n=10):
     """Outline of a tapered capsule from a (radius ra) to b (radius rb): two side lines and round ends."""
     a, b = np.asarray(a, float), np.asarray(b, float)
@@ -742,24 +766,92 @@ def _capsule(a, b, ra, rb, n=10):
     return np.array(end_b + end_a)
 
 
-def hand(sh, pts, depth=None, width=1.0, pressure=0.35, draw=True, seed=None):
-    """Construct a hand from its 21 joints (MediaPipe / OpenPose order, see manga.pose): the palm as a slab
-    from the wrist to the knuckle arc, the thumb's fleshy base, each finger as three tapered cylinders with a
-    circle at every joint, and the knuckle arc across the back.
+def _phalanx(a, b, ra, rb, *, is_tip=False, is_base=False, pad_dir=None, pack=1.0, n=10):
+    """Anatomical phalanx outline: gentle shaft waisting, joint condyles, palmar pad fullness, and tapered tip."""
+    a, b = np.asarray(a, float), np.asarray(b, float)
+    ra, rb = float(ra) * float(pack), float(rb) * float(pack)
+    d = b - a
+    L = max(float(np.hypot(*d)), 1e-6)
+    t = d / L
+    nv = np.array([-t[1], t[0]])
+    stretch = float(np.clip((L - 0.5 * (ra + rb)) / max(ra + rb, 1e-6), 0.0, 1.0))
+    p_sign = 0.0 if pad_dir is None else float(np.clip(np.dot(pad_dir, nv), -1.0, 1.0))
 
-    pts    -- (21, 2) joints in base px: 0 wrist; thumb 1-4; index 5-8; middle 9-12; ring 13-16; little 17-20.
-              Get them from pose.detect_hand, pose.from_openpose, or place them yourself.
-    depth  -- optional (21,) relative depth, smaller = nearer (pose.detect_hand gives it); it orders which part
-              covers which. Without it the thumb is in front of the fingers and the fingers in front of the palm.
-    width  -- scales all finger and palm thickness (1 = an average adult hand; manga girls' hands ~0.85).
+    ra_cap = ra * (1.0 + (0.0 if is_base else 0.06 * stretch))
+    rb_cap = rb * (1.0 + (0.0 if is_tip else 0.06 * stretch))
 
-    Returns {'parts': [{'name', 'poly' (outline, base px), 'z'} ... nearest first], 'palm_len', 'joints',
-    'radius' (per joint)} for hand.ink(), which inks the visible outlines.
+    def radii_at(u):
+        r0 = ra + (rb - ra) * u
+        ja = 0.0 if is_base else 0.06 * stretch * np.exp(-((u / 0.18) ** 2))
+        jb = 0.0 if is_tip else 0.06 * stretch * np.exp(-(((1.0 - u) / 0.18) ** 2))
+        waist = -0.07 * stretch * (np.sin(np.pi * u) ** 2)
+        sym = r0 * (1.0 + ja + jb + waist)
+        if is_tip:
+            pad_b = 0.15 * abs(p_sign) * stretch * np.sin(np.pi * u) * (0.6 + 0.6 * u)
+        else:
+            pad_b = 0.11 * abs(p_sign) * stretch * (np.sin(np.pi * u) ** 1.5)
+        dors_t = -0.05 * abs(p_sign) * stretch * (np.sin(np.pi * u) ** 1.2)
+        if p_sign >= 0.0:
+            return sym + r0 * pad_b, sym + r0 * dors_t
+        return sym + r0 * dors_t, sym + r0 * pad_b
+
+    if is_tip:
+        reach = rb_cap * (0.98 if L > rb_cap else 0.88)
+        end_b = []
+        for s in np.linspace(-np.pi / 2, np.pi / 2, n):
+            cs = np.cos(s)
+            lat = rb_cap * np.sin(s) * (1.0 - 0.18 * (max(cs, 0.0) ** 1.5))
+            bias = -0.10 * rb_cap * p_sign * (max(cs, 0.0) ** 1.5)
+            end_b.append(b + (reach * cs) * t + (lat + bias) * nv)
+    else:
+        end_b = [b + rb_cap * (np.cos(s) * t + np.sin(s) * nv) for s in np.linspace(-np.pi / 2, np.pi / 2, n)]
+
+    side_pos = []
+    for u in np.linspace(1.0, 0.0, n)[1:-1]:
+        rp, _ = radii_at(u)
+        side_pos.append(a + u * d + rp * nv)
+
+    end_a = [a + ra_cap * (np.cos(s) * t + np.sin(s) * nv) for s in np.linspace(np.pi / 2, 3 * np.pi / 2, n)]
+
+    side_neg = []
+    for u in np.linspace(0.0, 1.0, n)[1:-1]:
+        _, rn = radii_at(u)
+        side_neg.append(a + u * d - rn * nv)
+
+    return np.array(end_b + side_pos + end_a + side_neg)
+
+
+def _ortho_unit(v, axis):
+    v = np.asarray(v, float)
+    v = v - axis * np.dot(v, axis)
+    lv = float(np.linalg.norm(v))
+    if lv > 1e-9:
+        return v / lv
+    perp = np.array([0.0, 0.0, 1.0]) if abs(axis[2]) < 0.9 else np.array([1.0, 0.0, 0.0])
+    out = np.cross(axis, perp)
+    return out / max(float(np.linalg.norm(out)), 1e-9)
+
+
+def hand(sh, pts, depth=None, width=1.0, pressure=0.35, draw=True, seed=None,
+         side='right', wrist=True, palm_facing=None):
+    """Construct an anatomical hand from its 21 joints (MediaPipe / OpenPose order, see manga.pose): palm with
+    thenar/hypothenar mounds, knuckle ridge and optional forearm wrist cuff; thumb base; anatomically shaped
+    phalanges with palmar pads and tapered tips; 3D dorsal normals and sub-chain ordering for hand.ink().
+
+    pts         -- (21, 2) joints in base px: 0 wrist; thumb 1-4; index 5-8; middle 9-12; ring 13-16; little 17-20.
+    depth       -- optional (21,) relative depth, smaller = nearer; orders parts and per-phalanx overlaps.
+    width       -- scales all finger and palm thickness (1 = an average adult hand; manga girls' hands ~0.85).
+    side        -- 'right' or 'left' (pose.hand_pose sets this automatically when mirror=True).
+    wrist       -- if True, extend the palm down into a short wrist cuff base (open by default in hand.ink).
+    palm_facing -- optional override: 'palm'/'toward', 'back'/'away', or float in [-1, 1] (+1 palm toward viewer).
+
+    Returns {'parts': [...], 'segments': [...], 'palm_len', 'joints', 'radius', 'depth', 'anatomy'}.
     """
     P = np.asarray(pts, float)
     L = float(np.hypot(*(P[9] - P[0])))
     if L < 1e-6:
         L = float(np.ptp(P, 0).max()) * 0.45
+    L = max(L, 1e-3)
     rad = np.zeros(21)
     for f, idx in HAND_FINGERS.items():
         w0, w1 = FINGER_W[f]
@@ -767,55 +859,246 @@ def hand(sh, pts, depth=None, width=1.0, pressure=0.35, draw=True, seed=None):
             rad[j] = 0.5 * width * L * (w0 + (w1 - w0) * k / 3)
     rad[0] = 0.5 * width * L * 0.55
     rad[1] = 0.5 * width * L * 0.42
-    z = np.zeros(21) if depth is None else np.asarray(depth, float)
-    # palm: wrist, the thumb's base pad, round the knuckles to the little-finger edge, back to the wrist
-    ax = P[9] - P[0]
-    ax = ax / max(np.hypot(*ax), 1e-6)
-    side = np.array([-ax[1], ax[0]])
-    s5 = np.sign(np.dot(P[5] - P[17], side)) or 1.0     # +side points toward the index finger
-    out5 = P[5] + s5 * side * rad[5] * 0.9
-    out17 = P[17] - s5 * side * rad[17] * 1.1 - ax * rad[17] * 0.3
-    w_thumb = P[0] + s5 * side * rad[0]
-    w_little = P[0] - s5 * side * rad[0] * 1.05
-    knuck = [P[j] + ax * rad[j] * 0.4 for j in (5, 9, 13, 17)]
-    # the thumb's fleshy base (thenar) bulges out from the wrist past the thumb's first joint
+    z = np.zeros(21) if depth is None else np.asarray(depth, float).copy()
+
+    # 3D palm orientation (X is right-handed with -z toward the viewer)
+    X = np.column_stack([P, z])
+    v5 = X[5] - X[0]
+    v17 = X[17] - X[0]
+    n3 = np.cross(v5, v17)
+    if side == 'left':
+        n3 = -n3
+    ln3 = float(np.linalg.norm(n3))
+    n3 = n3 / ln3 if ln3 > 1e-9 else np.array([0.0, 0.0, -1.0])
+    # Disambiguate curl(..., palm='away') when palm plane itself is still flat at z=0
+    if depth is not None and (abs(z[5] - z[0]) + abs(z[17] - z[0])) < 1e-3:
+        dzs = [float(z[list(idx[1:])].mean() - z[idx[0]]) for idx in ((5, 6, 7, 8), (9, 10, 11, 12), (13, 14, 15, 16), (17, 18, 19, 20))]
+        mdz = max(dzs, key=abs)
+        if mdz * (-n3[2]) > 0.05 * L:        # fingers curled away (+z) while n3 points toward (-z), or vice versa
+            n3 = -n3
+    pf = float(-n3[2])
+    if palm_facing is not None:
+        if isinstance(palm_facing, str):
+            pf = 1.0 if palm_facing in ('palm', 'toward') else -1.0
+        else:
+            pf = float(np.clip(palm_facing, -1.0, 1.0))
+        if (pf >= 0) != (-n3[2] >= 0):
+            n3 = -n3
+
+    # Stable palm axis & edge-view-safe thumb-side orientation
+    kn_mid = P[[5, 9, 13, 17]].mean(0)
+    ax = kn_mid - P[0]
+    ax = ax / max(float(np.hypot(*ax)), 1e-6)
+    side_v = np.array([-ax[1], ax[0]])
+    s5_proj = float(np.dot(P[5] - P[17], side_v))
+    if abs(s5_proj) >= 0.20 * L:
+        s5 = float(np.sign(s5_proj))
+    else:
+        t_proj = float(np.dot(P[1] - P[0], side_v))
+        if abs(t_proj) < 0.08 * L:
+            t_proj = float(np.dot(P[2] - P[9], side_v))
+        s5 = float(np.sign(t_proj)) if abs(t_proj) > 1e-6 else (float(np.sign(s5_proj)) or 1.0)
+    thumb_out = s5 * side_v
+
+    # Compute per-finger 3D curls and transported dorsal normals
+    ax3 = X[[5, 9, 13, 17]].mean(0) - X[0]
+    ax3 = ax3 / max(float(np.linalg.norm(ax3)), 1e-9)
+    rad3 = _ortho_unit(X[1] - X[9], n3)
+    dorsal_normals = {}
+    curls = {}
+    for f, idx in HAND_FINGERS.items():
+        if f == 'thumb':
+            d_ref = X[idx[1]] - X[idx[0]]
+            ld0 = max(float(np.linalg.norm(d_ref)), 1e-9)
+            d_prev = d_ref / ld0
+            dn0 = _ortho_unit(-0.55 * n3 + 0.83 * rad3, d_prev)
+            curls_f = []
+            dn_list = []
+            for a, b in zip(idx[1:], idx[2:]):
+                d_cur = X[b] - X[a]
+                ld = max(float(np.linalg.norm(d_cur)), 1e-9)
+                d_cur = d_cur / ld
+                curls_f.append(float(np.degrees(np.arccos(np.clip(np.dot(d_prev, d_cur), -1.0, 1.0)))))
+                dn_next = _ortho_unit(_rot_between(d_prev, d_cur) @ (dn0 if not dn_list else dn_list[-1]), d_cur)
+                dn_list.append(dn_next)
+                d_prev = d_cur
+            # pad curls to 3 entries and match segments (2->3, 3->4)
+            curls[f] = tuple([curls_f[0] if curls_f else 0.0] + curls_f + [0.0] * (2 - len(curls_f)))[:3]
+            dorsal_normals[f] = dn_list
+        else:
+            d_prev = ax3
+            dn_cur = _ortho_unit(-n3, ax3)
+            curls_f = []
+            dn_list = []
+            for a, b in zip(idx, idx[1:]):
+                d_cur = X[b] - X[a]
+                ld = max(float(np.linalg.norm(d_cur)), 1e-9)
+                d_cur = d_cur / ld
+                curls_f.append(float(np.degrees(np.arccos(np.clip(np.dot(d_prev, d_cur), -1.0, 1.0)))))
+                dn_cur = _ortho_unit(_rot_between(d_prev, d_cur) @ dn_cur, d_cur)
+                dn_list.append(dn_cur)
+                d_prev = d_cur
+            curls[f] = tuple(curls_f)
+            dorsal_normals[f] = dn_list
+
+    mean_mcp = float(np.mean([curls[f][0] for f in ('index', 'middle', 'ring', 'little')]))
+    fist_amt = float(np.clip((mean_mcp - 35.0) / 60.0, 0.0, 1.0))
+
+    # Palm outline: wrist cuff, outer thenar mound, purlicue web, articulated knuckle ridge, hypothenar heel
     d12 = P[2] - P[1]
-    n12 = np.array([-d12[1], d12[0]]) / max(np.hypot(*d12), 1e-6)
-    n12 = n12 if np.dot(n12, P[1] - P[9]) > 0 else -n12
-    thenar = P[1] + n12 * rad[1] * 1.1
-    palm = np.array([w_thumb, thenar, P[2] + n12 * rad[2] * 0.6, (P[2] + P[5]) / 2, out5] + knuck + [out17, (out17 + w_little) / 2
-                    - s5 * side * rad[17] * 0.15, w_little])
+    n12 = np.array([-d12[1], d12[0]]) / max(float(np.hypot(*d12)), 1e-6)
+    if np.dot(n12, thumb_out) < 0:
+        n12 = -n12
+    if abs(float(np.dot(n12, thumb_out))) < 0.35:
+        n12 = n12 + thumb_out * 0.75
+        n12 = n12 / max(float(np.hypot(*n12)), 1e-6)
+    thenar = 0.72 * P[1] + 0.16 * P[0] + 0.12 * P[2] + n12 * rad[1] * 0.98
+    thenar_hi = P[2] + n12 * rad[2] * 0.62
+
+    w_thumb = P[0] + thumb_out * rad[0] * 0.86
+    w_little = P[0] - thumb_out * rad[0] * 0.88
+    w_thenar = 0.55 * w_thumb + 0.45 * thenar + thumb_out * rad[0] * 0.08
+    wrist_cut = None
+    if wrist:
+        wf_thumb = w_thumb - ax * 0.22 * L
+        wf_little = w_little - ax * 0.22 * L
+        wf_mid = P[0] - ax * 0.24 * L
+        wrist_pts = [wf_thumb, wf_mid, wf_little]
+        wrist_cut = (wf_thumb, wf_little, wf_mid)
+    else:
+        wrist_pts = []
+
+    web_mid = (P[2] + P[5]) / 2.0
+    d12_len = max(float(np.hypot(*d12)), 1e-6)
+    if np.dot(d12 / d12_len, ax) < 0.85 and np.hypot(*(P[2] - P[5])) > 0.35 * L:
+        web_mid = web_mid - ax * 0.10 * L
+
+    out5 = P[5] + thumb_out * rad[5] * 0.88
+    kn_idx = (5, 9, 13, 17)
+    knuck = []
+    for k_i, j in enumerate(kn_idx):
+        knuck.append(P[j] + ax * rad[j] * (0.35 + 0.25 * fist_amt))
+        if k_i < len(kn_idx) - 1:
+            jn = kn_idx[k_i + 1]
+            r_mid = 0.5 * (rad[j] + rad[jn])
+            knuck.append(0.5 * (P[j] + P[jn]) + ax * r_mid * (0.20 + 0.05 * fist_amt))
+    out17 = P[17] - thumb_out * rad[17] * 1.05 - ax * rad[17] * 0.25
+    hypo = 0.52 * out17 + 0.48 * w_little - thumb_out * rad[17] * 0.35
+
+    palm_ctrl = ([w_thumb] + wrist_pts + [w_little, hypo, out17]
+                 + list(reversed(knuck)) + [out5, web_mid, thenar_hi, thenar, w_thenar])
     from .geom import catmull
-    palm = np.asarray(catmull(list(palm) + [palm[0]], per=6))
-    parts = [{'name': 'palm', 'poly': palm, 'z': float(z[[0, 5, 9, 13, 17]].mean()), 'r': float(rad[9])}]
+    palm = np.asarray(catmull(palm_ctrl + [palm_ctrl[0]], per=6))
+
+    z_palm = float(z[[0, 5, 9, 13, 17]].mean())
+    palm_part = {'name': 'palm', 'poly': palm, 'z': z_palm, 'r': float(rad[9])}
+    parts = [palm_part]
+    segments = [{'name': 'palm', 'finger': 'palm', 'indices': (0, 5, 9, 13, 17), 'polys': [palm],
+                 'z': z_palm, 'r': float(rad[9]), 'fuse_palm': False}]
+    fuse_map = {}
+    finger_polys = {}
+
+    order = {'thumb': -3, 'index': -2, 'middle': -2, 'ring': -2, 'little': -2, 'palm': 0}
+    tie = {'thumb': -2e-3, 'palm': 1e-3}
+
     for f, idx in HAND_FINGERS.items():
         chain = idx[1:] if f == 'thumb' else idx
-        polys = [_capsule(P[a], P[b], rad[a], rad[b]) for a, b in zip(chain, chain[1:])]
-        parts.append({'name': f, 'polys': polys, 'poly': np.concatenate(polys), 'z': float(z[list(idx)].mean()),
+        c_mcp, c_pip, _ = curls[f]
+        pack_f = 1.0 if f == 'thumb' else 1.0 + 0.12 * float(np.clip((c_mcp + c_pip - 70.0) / 110.0, 0.0, 1.0))
+        segs_ab = list(zip(chain, chain[1:]))
+        polys = []
+        for k_s, (a, b) in enumerate(segs_ab):
+            dn_k = dorsal_normals[f][k_s] if k_s < len(dorsal_normals[f]) else -n3
+            polys.append(_phalanx(P[a], P[b], rad[a], rad[b],
+                                  is_base=(k_s == 0), is_tip=(k_s == len(segs_ab) - 1),
+                                  pad_dir=-dn_k[:2], pack=pack_f))
+        finger_polys[f] = polys
+
+        # Decide whether finger base blends seamlessly out of the palm
+        u_prox = P[chain[1]] - P[chain[0]]
+        lu_p = float(np.hypot(*u_prox))
+        if f == 'thumb':
+            to_palm = P[17] - P[2]
+            ltp = float(np.hypot(*to_palm))
+            fuse = (lu_p > 0.75 * rad[2]) and (np.dot(u_prox, to_palm) <= 0.35 * lu_p * ltp)
+        else:
+            out_dir = P[chain[0]] - P[0]
+            lo_d = float(np.hypot(*out_dir))
+            fuse = (lu_p > 0.75 * rad[chain[0]]) and (np.dot(u_prox, out_dir) > -0.15 * lu_p * lo_d)
+        fuse_map[f] = bool(fuse)
+
+        z_f = order[f] if depth is None else float(z[list(idx)].mean())
+        parts.append({'name': f, 'polys': polys, 'poly': np.concatenate(polys), 'z': z_f,
                       'r': float(rad[list(idx)].mean())})
+
+        # Split render sub-chains only at sharply bent 2D joints (keep straight fingers unsplit)
+        groups = [[0]]
+        for k_s in range(1, len(segs_ab)):
+            a0, b0 = segs_ab[k_s - 1]
+            a1, b1 = segs_ab[k_s]
+            v0, v1 = P[b0] - P[a0], P[b1] - P[a1]
+            l0, l1 = float(np.hypot(*v0)), float(np.hypot(*v1))
+            if l0 > 1e-4 and l1 > 1e-4 and float(np.dot(v0 / l0, v1 / l1)) < 0.15:
+                groups.append([k_s])
+            else:
+                groups[-1].append(k_s)
+
+        for gi, grp in enumerate(groups):
+            g_polys = [polys[k_s] for k_s in grp]
+            g_idx = []
+            for k_s in grp:
+                for pt_i in segs_ab[k_s]:
+                    if pt_i not in g_idx:
+                        g_idx.append(pt_i)
+            z_g = order[f] if depth is None else float(z[g_idx].mean())
+            segments.append({
+                'name': f if len(groups) == 1 else f'{f}:{gi}',
+                'finger': f,
+                'indices': tuple(g_idx),
+                'polys': g_polys,
+                'z': z_g,
+                'r': float(rad[g_idx].mean()),
+                'fuse_palm': bool(fuse and gi == 0),
+                'mcp': chain[0],
+                'u_prox': u_prox.copy(),
+            })
+
     if depth is None:
-        order = {'thumb': -3, 'index': -2, 'middle': -2, 'ring': -2, 'little': -2, 'palm': 0}
-        for p in parts:
-            p['z'] = order[p['name']]
-    # on a tie (a flat hand) the fingers lie over the palm and the thumb over the fingers
-    tie = {'thumb': -2e-3, 'palm': 1e-3}
+        palm_part['z'] = order['palm']
+        segments[0]['z'] = order['palm']
+
     parts.sort(key=lambda p: p['z'] + tie.get(p['name'], 0.0))
-    out = {'parts': parts, 'palm_len': L, 'joints': P, 'radius': rad}
+    segments.sort(key=lambda s: s['z'] + tie.get(s['finger'], 0.0))
+
+    anatomy = {
+        'palm_normal': n3,
+        'palm_facing': pf,
+        'side': side,
+        'ax': ax,
+        'thumb_out': thumb_out,
+        'dorsal_normals': dorsal_normals,
+        'curls': curls,
+        'wrist_cut': wrist_cut,
+        'fuse_palm': fuse_map,
+        'palm_poly': palm,
+        'palm_len': L,
+        'finger_polys': finger_polys,
+    }
+    out = {'parts': parts, 'segments': segments, 'palm_len': L, 'joints': P, 'radius': rad,
+           'depth': z, 'anatomy': anatomy}
     if draw:
         rng = _rng(sh, seed)
         s = lambda: int(rng.integers(1 << 30))
         curve(sh, list(palm) + [palm[0]], pressure=pressure, seed=s())
         curve(sh, [P[j] for j in (5, 9, 13, 17)], pressure=pressure * 0.7, seed=s())
+        curve(sh, [w_thumb, thenar, P[2]], pressure=pressure * 0.55, seed=s())
         for f, idx in HAND_FINGERS.items():
             chain = idx                      # the thumb's chain already starts at joint 1
             curve(sh, [P[0]] + [P[j] for j in chain], pressure=pressure * 0.6, seed=s())
             for j in chain:
                 ellipse(sh, P[j], rad[j] * 0.75, pressure=pressure * 0.6, passes=1, seed=s())
-            for a, b in zip(chain, chain[1:]):
-                d = P[b] - P[a]
-                n = np.array([-d[1], d[0]]) / max(np.hypot(*d), 1e-6)
-                for sg in (-1, 1):
-                    line(sh, P[a] + sg * n * rad[a], P[b] + sg * n * rad[b], pressure * 0.5, overshoot=0.0, seed=s())
+            for poly in finger_polys[f]:
+                curve(sh, list(poly) + [poly[0]], pressure=pressure * 0.45, seed=s())
     return out
 
 

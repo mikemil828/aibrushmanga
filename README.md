@@ -35,7 +35,8 @@ Run the fast test suite with `python3 -m pytest manga/tests -q`.
 - **Working from a reference.** `prep` measures a reference (darkness, orientation, contour lines), `trace` turns
   it into line art and area tones, and `Frame` maps reference pixels onto the page for hand-placed shapes.
 - **Drawn parts.** `face` (brows, layered irises, eye whites, open mouths, closed eyes, blush, gloom, sweat),
-  `nature` (grass, seedlings, moss, bushy edges, scalloped foliage) and `water` (calm water, reflections, ripples).
+  `hand` (anatomical palm, webbing, finger pads, nails, knuckle bumps, palm creases, wrist), `nature` (grass,
+  seedlings, moss, bushy edges, scalloped foliage) and `water` (calm water, reflections, ripples).
 - **Pencil layer.** `manga.sketch` draws construction in non-photo blue that never reaches the page or the print:
   a 3D Loomis head that turns and tilts, gesture curves, stick-and-bean figures, perspective rays. Ink goes on top.
 - **Humanize.** A simulated hand draws every ink line: slight arcs, overshoot, cut corners, rocking pressure, a
