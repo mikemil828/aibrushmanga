@@ -138,9 +138,11 @@ For the quick start, house style, and full module index, see [`README.md`](READM
 33. **Keep rounds fast.** `python -m manga.build panel.py --cached` skips an unchanged build (engine, script folder
     and data hashed); `python -m manga.quick panel.py --ref-box ... --paste panel.png` redraws one area in place,
     exactly as the full drawing has it, and keeps `panel.before.png`.
-34. **Run the regression gallery after changing a helper.** `python -m manga.gallery check` redraws seven fixed
-    fragments (brow, closed eye, ear, ink-vs-tone edge, moss, windows, hatching) and says which moved; look at
-    `gallery-diff/` and `accept` only what you meant to change.
+34. **Run the regression gallery after changing a helper.** `python -m manga.gallery check [name ...]` redraws
+    sixteen fixed fragments (brow, closed eye, ear, ink-vs-tone edge, moss, windows, hatching, curved hatching,
+    stipple, manga iris, hair flow, hand, balloon & tategaki, focus lines & halo, cherry blossoms, rock & water)
+    and says which moved; `python -m manga.gallery sheet out.png` renders all sixteen on one labeled sheet. Look
+    at `gallery-diff/` and `accept` only what you meant to change.
 35. **Audit the reference before the first stroke.** Count fingers, look at every face and hand at 6x, and check
     that a colour original is the same size as the screened reference (`ref.size`). The samurai duel's colour
     original was 2-3% smaller and needed an affine fit, and its hilt hand had a fifth finger that was only noticed
